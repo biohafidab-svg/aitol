@@ -1,7 +1,6 @@
-# apk.yml → da caricare come .github/workflows/apk.yml
-# Costruisce l'APK Android (Capacitor) con le stesse prove e la stessa pagina del sito.
-# Si avvia da solo a ogni caricamento, oppure a mano: GitHub → Actions → «APK Android» → Run workflow.
-# Risultato: GitHub → Actions → ultima esecuzione → in fondo «bot-semplice-apk» (zip con dentro l'APK).
+# APK Android di AITOL. Si avvia a ogni caricamento, oppure a mano: Actions → «APK Android» → Run workflow.
+# Con il segreto AITOL_KS_PASS l'APK è firmato SEMPRE con la stessa chiave (firma/aitol.jks): gli aggiornamenti si installano sopra
+# senza perdere dati. Senza segreto esce un APK di prova (firma diversa a ogni volta: per aggiornare va disinstallato).
 name: APK Android
 on:
   workflow_dispatch:
@@ -13,6 +12,8 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      AITOL_KS_PASS: ${{ secrets.AITOL_KS_PASS }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -35,13 +36,23 @@ jobs:
           npx cap init "AITOL" it.aitol.app --web-dir www
           npx cap add android
           npx cap sync android
+      - name: Codice nativo AITOL (sottofondo, notifiche, Keystore, backup, firma)
+        run: node android-nativo/applica.js app/android
       - name: Compila APK
         working-directory: app/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          if [ -n "$AITOL_KS_PASS" ]; then
+            export AITOL_KS_FILE="$GITHUB_WORKSPACE/firma/aitol.jks"
+            ./gradlew assembleRelease --no-daemon
+            cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/AITOL.apk"
+          else
+            echo "::warning::Manca il segreto AITOL_KS_PASS: APK di prova con firma provvisoria"
+            ./gradlew assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/AITOL-prova.apk"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: AITOL-apk
-          path: app/android/app/build/outputs/apk/debug/app-debug.apk
+          path: AITOL*.apk
           retention-days: 30
