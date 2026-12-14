@@ -25,6 +25,7 @@ La pagina pubblicata è `https://<tuo-nome>.github.io/aitol/`.
 | m51-reale | REALE: nodo Solana, Jupiter, controllo della transazione prima della firma, esecutore reale |
 | m53-wallet | wallet del bot: Ed25519, cifratura PBKDF2 600.000 + AES-GCM |
 | m54-qr | codice QR dell'indirizzo di deposito |
+| m55-nativo | ponte verso Android (solo APK): sottofondo, notifiche, backup, Keystore |
 | m60-motore | un giro del bot: uscite, freno, limite onesto, segnali, anti-doppione, pausa BTC, cancello del reale |
 | m65-dati | Binance: ora del server, candele chiuse, prezzi, storia lunga per il Lab |
 | m66-dex | GeckoTerminal (candele DEX) e Jupiter Tokens (ricerca, prezzi, elenchi) |
@@ -36,8 +37,14 @@ La pagina pubblicata è `https://<tuo-nome>.github.io/aitol/`.
 | m85-ui-radar | ▌RADAR (solo lettura) |
 | m86-ui-reale | pagina REALE: wallet, deposito, saldi, crypto orfane |
 | m87-ui-lab | aggiungi strategia (JSON) e Lab |
+| m88-ui-aspetto | 🎨 Aspetto: colori, LED, alone, bordi, angoli, testo, animazioni |
 | m90, m91 | prove con dati, rete e blockchain finti |
 | m99-avvio | avvio |
+
+## Android (cartella android-nativo)
+- `AitolNativo.java`, `ServizioBot.java`, `MainActivity.java`: servizio in primo piano, notifiche, Keystore, backup in Download.
+- `applica.js`: GitHub Actions lo esegue dopo `cap add android` (permessi, servizio, firma, versione).
+- `firma/aitol.jks`: chiave di firma fissa, protetta da password. La password sta SOLO nel segreto `AITOL_KS_PASS`.
 
 ## GitHub
 - `costruisci.yml` → `.github/workflows/costruisci.yml` (prove + sito su GitHub Pages)
