@@ -50,7 +50,7 @@ function collega() {
 A.leggiInfoNativo = async () => { if (!BS.nativo.presente()) return; try { UI.V.nativoInfo = await BS.nativo.info(); UI.aggiorna(); } catch (e) { /* niente */ } };
 A.servizio = async () => {
   if (!BS.nativo.presente()) return;
-  if (A.S.impostazioni.telefono.sottofondo) { await BS.nativo.permessoNotifiche().catch(() => {}); await BS.nativo.avviaServizio(A.S.impostazioni.cicloSec); }
+  if (A.S.impostazioni.telefono.sottofondo) { await BS.nativo.permessoNotifiche().catch(() => {}); await BS.nativo.avviaServizio(A.S.impostazioni.cicloSec); A.ctx.log(null, '🔋 servizio in sottofondo avviato · un giro ogni ' + A.S.impostazioni.cicloSec + ' s', 'info'); }
   else await BS.nativo.fermaServizio();
   A.leggiInfoNativo();
 };

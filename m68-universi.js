@@ -52,7 +52,7 @@ async function aggiorna(ctx, deps) {
   if (daFare.length) {
     const m = daFare[0], v = await BS.antitruffa.controlla(deps, m, now), vecchio = S.semafori[m];
     S.semafori[m] = {livello: v.livello, motivi: v.motivi, t: now};
-    if (!vecchio || vecchio.livello !== v.livello) ctx.log(null, BS.antitruffa.ICONA[v.livello] + ' ' + (BS.nomi['sol:' + m] || u.corto(m)) + ': semaforo ' + v.livello.toUpperCase() + (v.livello !== 'verde' ? ' · ' + v.motivi.filter(x => x[0] === (v.livello === 'rosso' ? '🔴' : '🟡')).slice(0, 2).join(' · ').replace(/[🔴🟡]\s?/gu, '') : ''), v.livello === 'rosso' ? 'avviso' : 'info');
+    if (!vecchio || vecchio.livello !== v.livello) ctx.log(null, BS.antitruffa.ICONA[v.livello] + ' ' + (BS.nomi['sol:' + m] || u.corto(m)) + ': semaforo ' + v.livello.toUpperCase() + (v.livello !== 'verde' ? ' · ' + v.motivi.filter(x => x.startsWith(v.livello === 'rosso' ? '🔴' : '🟡') && !/liquidità bloccata/.test(x)).slice(0, 2).join(' · ').replace(/[🔴🟡]\s?/gu, '') : ''), v.livello === 'rosso' ? 'avviso' : 'info');
   }
 }
 // regole del motore per le crypto solo-Solana (pure, testabili). Restituisce il motivo per NON comprare, oppure null.

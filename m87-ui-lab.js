@@ -86,7 +86,7 @@ Object.assign(UI.azioni, {
     try {
       await BS.lab.esegui({S: A.S, fonte: A.fonte, strategie: strat, simboli: simb, tfs: V.tfs, ordine: V.ordine === 'auto' ? null : V.ordine, ora: A.ctx.ora,
         onProg: (k, mm, c) => { V.prog = {k, m: mm, t: (BS.strategie.ELENCO[c.st] || {}).nome + ' · ' + u.nome(c.sym) + ' · ' + c.tf}; if (k % 4 === 0) UI.render(); }});
-      const R = A.S.lab.righe; A.ctx.log(null, '🧪 Lab: ' + R.length + ' prove · ' + R.filter(r => r.label === 'candidata').length + ' candidate · ' + R.filter(r => r.label === 'confermata').length + ' confermate', 'info');
+      const R = A.S.lab.righe; A.ctx.log(null, '🧪 Lab: ' + R.length + ' prove · ' + R.filter(r => r.label === 'candidata').length + ' candidate · ' + R.filter(r => r.label === 'confermata').length + ' confermate · ' + R.filter(r => r.label === 'debole').length + ' deboli · ' + R.filter(r => r.label === 'scartata').length + ' scartate · ' + R.filter(r => r.label === 'pochi dati').length + ' con pochi dati · soglia t ≥ ' + BS.lab.invPhi(1 - BS.LAB_SOGLIE.alfa / Math.max(1, R.length)).toFixed(2), 'info');
     } catch (e) { UI.avvisa('Lab interrotto: ' + e.message); }
     V.prog = null; A.salva(); UI.render();
   }

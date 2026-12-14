@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Scarica i file
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - name: Prove del motore
         run: node prove-node.js
       - name: Unisci in una pagina
