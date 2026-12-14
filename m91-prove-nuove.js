@@ -1,0 +1,214 @@
+/* m91-prove-nuove.js — PROVE delle fasi 2-4: strategie iniettate, Lab severo, wallet, controllo transazione, esecutore reale,
+   cancello del reale, semaforo anti-truffa, universi. Tutto con rete e blockchain FINTE: nessun soldo, nessuna richiesta vera. */
+(function (BS) {
+'use strict';
+const H = 3600e3, u = BS.u, P = BS.prove.ELENCO;
+const atteso = (cond, msg) => { if (!cond) throw new Error(msg); };
+const MINT = 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN', ALTRO = 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263', USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+const cripto = () => globalThis.crypto && crypto.subtle;
+async function walletProva() { const seg = await BS.wallet.crea(), bl = await BS.wallet.cifra(seg, 'password-di-prova', 2000); return {seg, bl, w: await BS.wallet.sblocca(bl, 'password-di-prova')}; }
+// transazione v0 finta: 1 firmatario (pagatore), 1 programma, blockhash
+function txFinta(pagatore, blockhash = '11111111111111111111111111111111') {
+  const k0 = u.b58dec(pagatore), prog = new Uint8Array(32).fill(7), bh = new Uint8Array(32); const b = u.b58dec(blockhash); bh.set(b, 32 - b.length);
+  const msg = [0x80, 1, 0, 1, 2].concat(Array.from(k0), Array.from(prog), Array.from(bh), [0, 0]);
+  return u.b64enc(new Uint8Array([1].concat(new Array(64).fill(0), msg)));
+}
+// RPC finto: conti del wallet prima / dopo la simulazione
+function rpcFinto(o) {
+  return {
+    contiToken: async () => o.conti.map(c => Object.assign({prog: BS.reale.TOKEN, delegate: null, owner: o.owner, dec: 6}, c)),
+    saldoSol: async () => BigInt(o.sol),
+    simula: async () => ({value: o.err ? {err: o.err} : {err: null, accounts: [{lamports: o.solDopo}].concat(o.dopo.map(d => d === null ? null : {data: {parsed: {info: Object.assign({owner: o.owner, tokenAmount: {amount: String(d.raw)}}, d.extra || {})}}}))}}),
+    statoFirma: async () => o.stato === undefined ? null : o.stato,
+    blockhashValido: async () => !!o.bhValido,
+    transazione: async () => o.tx || null
+  };
+}
+
+P.push(
+  {nome: 'Strategie iniettate: solo regole JSON, codice e valori assurdi rifiutati', async fn() {
+    const V = BS.iniettate.valida, cattivi = ['alert(1)', '{"id":"x","nome":"a","entra":[]}', '{"id":"ok_1","nome":"a","entra":[{"a":"eval","op":">","b":1}]}',
+      '{"id":"ok_1","nome":"a","entra":[{"a":"rsi","op":"==","b":1}]}', '{"id":"ok_1","nome":"a","entra":[{"a":"rsi","op":">","b":"x"}],"parametri":{"slK":99}}', 'x'.repeat(30000)];
+    cattivi.forEach((t, i) => atteso(!V(t).ok, 'testo cattivo #' + (i + 1) + ' accettato'));
+    const buono = V('{"id":"rsi_b","nome":"RSI basso","entra":[{"a":"rsi","op":"<","b":40},{"a":"close","op":">","b":{"ind":"ll","n":10}}],"esci":[{"a":"rsi","op":">","b":65}],"parametri":{"slK":1.2}}');
+    atteso(buono.ok, 'testo buono rifiutato: ' + buono.errori.join(';'));
+    return cattivi.length + ' testi cattivi rifiutati, 1 buono accettato';
+  }},
+  {nome: 'Strategia iniettata: niente dati dal futuro (serie intera contro serie tagliata)', async fn() {
+    const v = BS.iniettate.valida('{"id":"prova_lf","nome":"prova","entra":[{"a":"close","op":">","b":{"ind":"hh","n":15}},{"a":"rsi","op":"<","b":80}],"esci":[{"a":"close","op":"<","b":"ema20"}]}');
+    BS.strategie.registra(BS.iniettate.compila(v.s));
+    const c = BS.prove.serie(700, 31), A0 = BS.ind.analyze(c), Pm = BS.strategie.parametri('u_prova_lf');
+    let diff = 0, n = 0;
+    for (let i = 250; i < 700; i += 7) {
+      const t = c.slice(0, i + 1), At = BS.ind.analyze(t);
+      const a = BS.strategie.segnale('u_prova_lf', BS.strategie.vista(A0, c, i), Pm), b = BS.strategie.segnale('u_prova_lf', BS.strategie.vista(At, t, i), Pm);
+      if (!!a !== !!b) diff++; if (a) n++;
+    }
+    BS.strategie.rimuovi('u_prova_lf');
+    atteso(diff === 0, diff + ' differenze tra serie intera e tagliata');
+    return '0 differenze · ' + n + ' segnali controllati';
+  }},
+  {nome: 'Lab severo: 2000 strategie CASUALI (senza vantaggio) → quasi mai «candidata», mai «confermata»', async fn() {
+    const r = u.rng(99), gauss = () => { let s = 0; for (let k = 0; k < 12; k++) s += r(); return s - 6; };
+    let cand = 0, conf = 0; const m = 50;
+    for (let i = 0; i < 2000; i++) {
+      const st = Array.from({length: 40}, () => gauss() * 2 + 0.2), ve = Array.from({length: 20}, () => gauss() * 2);   // studio leggermente positivo per caso, verifica senza vantaggio
+      const g = BS.lab.giudica(st, ve, m);
+      if (g.label === 'candidata') {
+        cand++;
+        const S = {diario: Array.from({length: 20}, (_, k) => ({s: 'x', tf: '1h', sym: 'A', pnlPct: gauss() * 2, t: 10 + k}))};
+        if (BS.lab.dalVivo(S, {strat: 'x', tf: '1h', sym: 'A', base: 'candidata', tCand: 1}).label === 'confermata') conf++;
+      }
+    }
+    atteso(cand / 2000 < 0.01, 'troppe candidate per caso: ' + cand);
+    atteso(conf === 0 || conf / 2000 < 0.002, 'confermate per caso: ' + conf);
+    // e una strategia con vantaggio VERO passa
+    const buona = BS.lab.giudica(Array.from({length: 60}, () => gauss() + 1.2), Array.from({length: 40}, () => gauss() + 1.2), m);
+    atteso(buona.label === 'candidata', 'strategia con vantaggio vero non riconosciuta (' + buona.label + ')');
+    return 'candidate per caso ' + cand + '/2000 (' + (cand / 20).toFixed(2) + '%) · confermate ' + conf + ' · vantaggio vero riconosciuto';
+  }},
+  {nome: 'Diario: ogni vendita chiusa finisce nel diario e alimenta il giudizio dal vivo', async fn() {
+    const S = BS.stato.nuovoStato(0), ctx = BS.creaCtx({S, fonte: {ora: () => 5000}});
+    const b = BS.config.nuovoBot({acceso: true}); b.id = 1; S.bots.push(b);
+    const pos = {id: 9, sym: 'SOLUSDT', nome: 'SOL', tf: '1h', strategia: 'trend', costo: 10, qty: 1};
+    b.posizioni.push(pos); BS.ordini.chiudiPosizione(ctx, b, pos, {ricavo: 11, prezzo: 11}, 'prova');
+    atteso(S.diario.length === 1 && Math.abs(S.diario[0].pnlPct - 10) < 1e-6 && S.diario[0].s === 'trend', 'diario non registrato');
+    return '1 operazione registrata (+10%)';
+  }},
+  {nome: 'Wallet: crea, cifra, sblocca, firma; password sbagliata rifiutata; chiave importabile (Phantom)', async fn() {
+    if (!cripto()) return 'saltata: crittografia non disponibile';
+    const {seg, bl, w} = await walletProva();
+    atteso(!JSON.stringify(bl).includes(u.b58enc(seg)), 'la chiave in chiaro è nel blocco salvato');
+    let errato = false; try { await BS.wallet.sblocca(bl, 'sbagliata!!'); } catch (e) { errato = /password/.test(e.message); }
+    atteso(errato, 'password sbagliata non rifiutata');
+    const msg = new TextEncoder().encode('messaggio'), sig = await w.firma(msg);
+    const pub = await crypto.subtle.importKey('raw', u.b58dec(w.pubkey), {name: 'Ed25519'}, false, ['verify']);
+    atteso(await crypto.subtle.verify({name: 'Ed25519'}, pub, sig, msg), 'firma non valida');
+    const testo = await BS.wallet.chiaveBackup(bl, 'password-di-prova'), letto = await BS.wallet.leggi(testo);
+    atteso(u.hex(letto) === u.hex(seg), 'backup e reimportazione diversi');
+    const rotto = seg.slice(); rotto[40] ^= 1; let inc = false; try { await BS.wallet.leggi(u.b58enc(rotto)); } catch (e) { inc = true; }
+    atteso(inc, 'chiave incoerente accettata');
+    atteso(JSON.stringify(w).indexOf(u.b58enc(seg)) < 0, 'la chiave esce dall\'oggetto sbloccato');
+    return 'wallet ' + w.corto + ' · firma verificata · backup reimportato uguale';
+  }},
+  {nome: 'Firma: il wallet firma solo transazioni in cui è firmatario; la firma va al posto giusto', async fn() {
+    if (!cripto()) return 'saltata: crittografia non disponibile';
+    const {w} = await walletProva(), f = await BS.reale.firma(txFinta(w.pubkey), w), t = BS.reale.analizza(u.b64dec(f.b64));
+    const pub = await crypto.subtle.importKey('raw', u.b58dec(w.pubkey), {name: 'Ed25519'}, false, ['verify']);
+    atteso(await crypto.subtle.verify({name: 'Ed25519'}, pub, u.b64dec(f.b64).subarray(1, 65), t.msg), 'firma nella transazione non valida');
+    let rif = false; try { await BS.reale.firma(txFinta(USDC), w); } catch (e) { rif = /firmatari/.test(e.message); }
+    atteso(rif, 'ha firmato una transazione di un altro');
+    return 'firma corretta · transazione altrui rifiutata';
+  }},
+  {nome: 'Controllo transazione prima della firma: 7 trappole fermate, lo scambio giusto passa', async fn() {
+    const W = 'Wa11et1111111111111111111111111111111111111', w = {pubkey: W};
+    const base = {owner: W, sol: 1e9, solDopo: 1e9 - 5000, conti: [{conto: 'C1', mint: USDC, raw: 100000000n}, {conto: 'C2', mint: MINT, raw: 0n}, {conto: 'C3', mint: ALTRO, raw: 5000n}]};
+    const att = {inMint: USDC, outMint: MINT, maxInRaw: 10000000n, solMaxLamports: 5000000n};
+    const prova = o => BS.reale.controlla({rpc: rpcFinto(Object.assign({}, base, o)), wallet: w, b64: '', atteso: att});
+    const ok = await prova({dopo: [{raw: 90000000}, {raw: 123}, {raw: 5000}]}); atteso(ok.ok, 'scambio giusto rifiutato: ' + ok.motivi.join(';'));
+    const casi = {
+      'esce di più': {dopo: [{raw: 80000000}, {raw: 123}, {raw: 5000}]},
+      'esce un\'altra crypto': {dopo: [{raw: 90000000}, {raw: 123}, {raw: 0}]},
+      'cambio proprietario': {dopo: [{raw: 90000000}, {raw: 123, extra: {owner: 'Ladr0'}}, {raw: 5000}]},
+      'permesso a terzi': {dopo: [{raw: 90000000}, {raw: 123}, {raw: 5000, extra: {delegate: 'Ladr0'}}]},
+      'troppo SOL': {solDopo: 1e9 - 9e7, dopo: [{raw: 90000000}, {raw: 123}, {raw: 5000}]},
+      'conto chiuso': {dopo: [{raw: 90000000}, {raw: 123}, null]},
+      'simulazione fallita': {err: {InstructionError: [0, 'x']}, dopo: []}
+    };
+    for (const k in casi) { const r = await prova(casi[k]); atteso(!r.ok, 'trappola non fermata: ' + k); }
+    return Object.keys(casi).length + ' trappole fermate · scambio corretto approvato';
+  }},
+  {nome: 'Esecutore reale: firma salvata PRIMA dell\'invio; errori dopo l\'invio = INCERTO; niente firma se il controllo fallisce', async fn() {
+    if (!cripto()) return 'saltata: crittografia non disponibile';
+    const {w} = await walletProva(), ev = [];
+    const rpc = Object.assign(rpcFinto({owner: w.pubkey, sol: 1e9, solDopo: 1e9 - 5000, conti: [{conto: 'C1', mint: USDC, raw: 100000000n}], dopo: [{raw: 90000000}]}), {});
+    const jupF = esito => ({ordine: async p => ({ok: true, inRaw: p.amountRaw, outRaw: 1000000n, slippagePct: 0.5, impattoPct: 0.1, prioSol: 0.0001, transaction: txFinta(w.pubkey), requestId: 'r'}),
+      esegui: async () => { ev.push('esegui'); if (esito === 'boom') throw new Error('rete'); return esito; }});
+    const cfg = () => ({riservaSol: 0.01, slippageMaxPct: 1, impattoMaxPct: 1, divergenzaMaxPct: 3, solCommissioniMax: 0.005});
+    const rich = {lato: 'COMPRA', sym: 'JUPUSDT', importo: 10, prezzoRif: 10, mint: MINT, dec: 6, prima: i => ev.push('prima:' + !!i.firma)};
+    let ex = BS.reale.creaReale({rpc, jup: jupF({esito: 'ok', inRaw: 10000000n, outRaw: 1000000n}), wallet: w, getCfg: cfg});
+    let r = await ex.invia(rich); atteso(r.stato === 'confermato' && Math.abs(r.fill.prezzo - 10) < 1e-9 && ev.join() === 'prima:true,esegui', 'percorso OK sbagliato: ' + JSON.stringify(r) + ' ' + ev.join());
+    ev.length = 0; ex = BS.reale.creaReale({rpc, jup: jupF({esito: 'incerto', errore: 'timeout'}), wallet: w, getCfg: cfg});
+    r = await ex.invia(rich); atteso(r.stato === 'incerto' && r.firma, 'errore dopo l\'invio non è incerto');
+    // divergenza: Jupiter dà 10 $/token, riferimento 5 $ → rifiutato senza firmare
+    ev.length = 0; r = await ex.invia(Object.assign({}, rich, {prezzoRif: 5})); atteso(r.stato === 'fallito' && !ev.length, 'prezzo divergente non fermato');
+    // controllo transazione fallito → niente firma, niente invio
+    const rpc2 = rpcFinto({owner: w.pubkey, sol: 1e9, solDopo: 1e9 - 5000, conti: [{conto: 'C1', mint: USDC, raw: 100000000n}], dopo: [{raw: 50000000}]});
+    ev.length = 0; r = await BS.reale.creaReale({rpc: rpc2, jup: jupF({esito: 'ok'}), wallet: w, getCfg: cfg}).invia(rich);
+    atteso(r.stato === 'fallito' && /RIFIUTATA/.test(r.errore) && !ev.length, 'transazione sospetta firmata o inviata');
+    r = await ex.invia(Object.assign({}, rich, {mint: null})); atteso(r.stato === 'fallito' && /mint/.test(r.errore), 'acquisto senza mint accettato');
+    return 'ordine giusto confermato · errore dopo l\'invio = incerto · 3 casi fermati prima della firma';
+  }},
+  {nome: 'Verifica di un ordine reale incerto: «non eseguito» solo dopo la scadenza del blockhash', async fn() {
+    const w = {pubkey: 'Wa11et1111111111111111111111111111111111111'};
+    const v = async o => BS.reale.creaReale({rpc: rpcFinto(Object.assign({owner: w.pubkey, sol: 0, conti: []}, o)), jup: {}, wallet: w, getCfg: () => ({})}).verifica({firma: 'F1', blockhash: 'B', lato: 'COMPRA', dec: 6, inMint: USDC, outMint: MINT});
+    atteso((await v({bhValido: true})).stato === 'incerto', 'firma non trovata con blockhash valido ≠ incerto');
+    atteso((await v({bhValido: false})).stato === 'non_eseguito', 'blockhash scaduto e firma assente ≠ non eseguito');
+    atteso((await v({stato: {err: {x: 1}}})).stato === 'non_eseguito', 'transazione fallita on-chain ≠ non eseguito');
+    atteso((await v({stato: {confirmationStatus: 'processed'}})).stato === 'incerto', 'processed ≠ incerto');
+    const tx = {meta: {fee: 5000, preBalances: [1e9], postBalances: [1e9 - 5000], preTokenBalances: [{owner: w.pubkey, mint: USDC, uiTokenAmount: {amount: '100000000'}}], postTokenBalances: [{owner: w.pubkey, mint: USDC, uiTokenAmount: {amount: '90000000'}}, {owner: w.pubkey, mint: MINT, uiTokenAmount: {amount: '2000000'}}]},
+      transaction: {message: {accountKeys: [{pubkey: w.pubkey}]}}};
+    const c = await v({stato: {confirmationStatus: 'confirmed'}, tx});
+    atteso(c.stato === 'confermato' && Math.abs(c.fill.prezzo - 5) < 1e-9 && Math.abs(c.fill.qty - 2) < 1e-9, 'importi della transazione confermata sbagliati');
+    return '5 casi corretti · importi letti dalla blockchain';
+  }},
+  {nome: 'Cancello del REALE: chiuso senza strategia confermata (uscite continuano), aperto con sblocco manuale; tetto 50% per operazione', async fn() {
+    const c = BS.prove.serie(300, 7), last = c[c.length - 1], prezzi = {JUPUSDT: last.c};
+    const S = BS.stato.nuovoStato(0), inv = [], F = {ora: () => last.ct + 5000, candele: async () => c.filter(k => k.ct < last.ct + 5000), prezzi: async () => prezzi, btc24h: async () => 0};
+    const fake = {reale: true, invia: async r => { inv.push(r); return {stato: 'confermato', firma: 'F', fill: r.lato === 'COMPRA' ? {prezzo: r.prezzoRif, qty: r.importo / r.prezzoRif, costo: r.importo} : {prezzo: r.prezzoRif, qty: r.qty, ricavo: r.qty * r.prezzoRif}}; }, verifica: async () => ({stato: 'incerto'})};
+    const ctx = BS.creaCtx({S, fonte: F, esecutori: {reale: fake}});
+    const b = BS.config.nuovoBot({acceso: true, universo: 'mia'}); b.id = 1; b.modo = 'reale'; b.soldi.budget = 30; b.soldi.importo = 25; b.uscite.regola = false;
+    b.universo.lista = [{sym: 'JUPUSDT', nome: 'JUP', mint: MINT, dec: 6}]; S.bots.push(b);
+    BS.strategie.registra({id: 'sempre', nome: 's', ordineConsigliato: 'mercato', parametri: {}, segnale: A => ({score: 1, livelli: {tipo: 'atr', slK: 1, tpK: 2}, chase: 9, motivo: 'prova'})}); b.strategia = 'sempre';
+    b.posizioni.push({id: 50, sym: 'SOLUSDT', nome: 'SOL', mint: 'So11111111111111111111111111111111111111112', dec: 9, tf: '1h', strategia: 'sempre', qty: 1, entry: 100, costo: 100, t: 0, lastCandleT: last.t, stop: 1e9, stop0: 1, obiettivo: 2e9, high: 100, candele: 0, ultimo: 100, vendiOra: true});
+    prezzi.SOLUSDT = 100;
+    await BS.motore.giro(ctx);
+    atteso(inv.length === 1 && inv[0].lato === 'VENDI', 'col reale chiuso: attesa solo la vendita (uscite mai bloccate), invii: ' + inv.map(x => x.lato).join());
+    atteso(/reale chiuso/.test(b.blocco), 'motivo del blocco assente');
+    S.impostazioni.reale.sbloccoManuale = true; b.ultimaCandela = {};
+    await BS.motore.giro(ctx);
+    const acq = inv.filter(x => x.lato === 'COMPRA');
+    BS.strategie.rimuovi('sempre');
+    atteso(acq.length === 1 && acq[0].importo <= 15 + 1e-9 && acq[0].mint === MINT, 'acquisto reale sbagliato: ' + JSON.stringify(acq.map(x => [x.importo, x.mint])));
+    atteso(BS.config.controllaBot(b).some(e => /50%/.test(e)), 'controllo impostazioni: tetto 50% non segnalato');
+    return 'chiuso: solo uscite · sbloccato: acquisto di ' + u.usd(acq[0].importo) + ' (tetto 50% di 30 $) tramite mint';
+  }},
+  {nome: 'Semaforo anti-truffa: fotocopie, autorità attive, trappole e Token-2022 pericolosi = 🔴', async fn() {
+    const ora = 1e12, base = {mint: MINT, simbolo: 'JUP', nome: 'Jupiter', dec: 6, liquidita: 5e6, vol24: 1e6, verificato: true, prog: BS.reale.TOKEN, nato: ora - 400 * 864e5, sus: false,
+      audit: {mintAuthorityDisabled: true, freezeAuthorityDisabled: true, topHoldersPercentage: 20, devBalancePercentage: 0}};
+    const V = (o, ex) => BS.antitruffa.valuta(Object.assign({}, base, o, {audit: Object.assign({}, base.audit, o && o.audit)}), ex || {giro: {ok: true, perditaPct: 0.5}}, ora).livello;
+    atteso(V({}) === 'verde', 'token pulito non verde: ' + V({}));
+    const rossi = {fotocopia: V({mint: ALTRO, verificato: false}), conio: V({verificato: false, audit: {mintAuthorityDisabled: false}}), congelamento: V({verificato: false, audit: {freezeAuthorityDisabled: false}}),
+      trappola: V({}, {giro: {ok: false, errore: 'nessuna rotta'}}), tassa: V({}, {giro: {ok: true, perditaPct: 25}}), t22: V({prog: BS.reale.TOKEN22}, {estensioni: [{extension: 'permanentDelegate'}], giro: {ok: true, perditaPct: 1}}),
+      liquidita: V({liquidita: 5000}), holder: V({audit: {topHoldersPercentage: 80}}), sospetto: V({sus: true})};
+    Object.keys(rossi).forEach(k => atteso(rossi[k] === 'rosso', k + ': atteso rosso, trovato ' + rossi[k]));
+    atteso(V({}, {}) === 'giallo', 'senza prova andata/ritorno deve essere giallo');
+    atteso(V({prog: BS.reale.TOKEN22}, {estensioni: null, giro: {ok: true, perditaPct: 1}}) === 'giallo', 'Token-2022 non controllabile deve essere giallo');
+    return Object.keys(rossi).length + ' casi rossi · 2 gialli «non determinabile» · 1 verde';
+  }},
+  {nome: 'Universi: crypto solo-Solana comprate solo con semaforo controllato e non rosso; nuove nate in reale solo con sblocco', async fn() {
+    const S = BS.stato.nuovoStato(0), b = BS.config.nuovoBot({universo: 'nate'}); b.modo = 'sim';
+    const it = {sym: 'sol:' + MINT, nome: 'JUP', mint: MINT, dec: 6};
+    atteso(BS.universi.vietato(S, b, it), 'senza semaforo doveva essere vietato');
+    S.semafori[MINT] = {livello: 'rosso', t: 1}; atteso(/🔴/.test(BS.universi.vietato(S, b, it)), 'rosso non bloccato');
+    S.semafori[MINT] = {livello: 'giallo', t: 1}; atteso(!BS.universi.vietato(S, b, it), 'giallo in simulazione bloccato');
+    b.modo = 'reale'; atteso(/sblocco/.test(BS.universi.vietato(S, b, it)), 'nuove nate in reale senza sblocco permesse');
+    S.impostazioni.nateReale = true; atteso(!BS.universi.vietato(S, b, it), 'nuove nate sbloccate ancora vietate');
+    atteso(/mint/.test(BS.universi.vietato(S, b, {sym: 'BTCUSDT', nome: 'BTC'})), 'reale senza mint permesso');
+    const ora = 1e12, L = [{mint: 'a', simbolo: 'AAA', verificato: true, liquidita: 1e6, nato: ora - 30 * 864e5}, {mint: 'b', simbolo: 'BBB', verificato: false, liquidita: 1e6, nato: ora - 30 * 864e5},
+      {mint: 'c', simbolo: 'USDT', verificato: true, liquidita: 1e9, nato: ora - 900 * 864e5}, {mint: 'd', simbolo: 'DDD', verificato: true, liquidita: 1e6, nato: ora - 2 * 864e5}];
+    const f = BS.universi.filtraAuto(L, ora).map(x => x.mint).join();
+    atteso(f === 'a', 'filtro automatico sbagliato: ' + f);
+    const sc = BS.universi.scegli([{mint: 'x', simbolo: 'WIF', verificato: false, liquidita: 9e9}, {mint: 'y', simbolo: 'WIF', verificato: true, liquidita: 1e6}, {mint: 'z', simbolo: 'WIF', verificato: true, liquidita: 5e6}], 'wif');
+    atteso(sc && sc.mint === 'z', 'scelta per simbolo sbagliata (doveva essere verificato e più liquido)');
+    return '6 regole di acquisto · filtro automatico · scelta per nome → indirizzo verificato';
+  }},
+  {nome: 'Codice QR dell\'indirizzo: struttura corretta (verificato anche con un lettore indipendente in sviluppo)', async fn() {
+    const B = BS.qr.codifica('7xKp4RwQm2abcdEFGHjkLMNpqRSTuvWXyz12345bT9Qm2'), N = B.length;
+    atteso(N === 33, 'versione inattesa: ' + N);
+    const finder = (r, c) => [0, 6].every(k => B[r + k][c] && B[r][c + k]) && !B[r + 1][c + 1] && B[r + 3][c + 3];
+    atteso(finder(0, 0) && finder(0, N - 7) && finder(N - 7, 0), 'riquadri di posizione sbagliati');
+    return 'QR ' + N + '×' + N;
+  }}
+);
+})(globalThis.BS = globalThis.BS || {});

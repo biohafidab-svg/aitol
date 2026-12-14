@@ -1,0 +1,94 @@
+/* m30-config.js — valori di base, livelli (prudente/normale/aggressivo = SOLO soldi e rischio), universi, creazione e controllo di un bot. */
+(function (BS) {
+'use strict';
+const u = BS.u;
+
+// Livelli: parlano di soldi, non dei parametri della strategia (decisione dopo la revisione).
+BS.LIVELLI = {
+  prudente: {nome: 'Prudente', icona: '🛡️', importo: 5, posMax: 2, frenoPct: 10, descr: 'pochi acquisti, importi piccoli'},
+  normale: {nome: 'Normale', icona: '⚖️', importo: 10, posMax: 3, frenoPct: 15, descr: 'equilibrio'},
+  aggressivo: {nome: 'Aggressivo', icona: '🚀', importo: 15, posMax: 4, frenoPct: 25, descr: 'più operazioni, freno più largo'}
+};
+
+// Universi. Candele e prezzi da Binance quando la crypto c'è; mint e decimali servono al REALE (si compra solo tramite indirizzo).
+// meme / auto / nate: crypto solo-Solana ('sol:<mint>'), liste riempite da Jupiter (m68), candele da GeckoTerminal.
+const c = (sym, mint, dec) => ({sym, nome: u.nome(sym), mint: mint || null, dec: Number.isInteger(dec) ? dec : null});
+BS.UNIVERSI = {
+  eco: {nome: '🌐 Ecosistema Solana', lista: [c('SOLUSDT', 'So11111111111111111111111111111111111111112', 9), c('JUPUSDT', 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN', 6),
+    c('RAYUSDT', '4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R', 6), c('PYTHUSDT', 'HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3', 6),
+    c('JTOUSDT', 'jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL', 9), c('BONKUSDT', 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263', 5),
+    c('WIFUSDT', 'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm', 6)]},
+  grandi: {nome: '🪙 Grandi', lista: [c('BTCUSDT'), c('ETHUSDT'), c('SOLUSDT', 'So11111111111111111111111111111111111111112', 9), c('BNBUSDT'), c('XRPUSDT'), c('ADAUSDT'), c('DOGEUSDT'), c('LINKUSDT')]},
+  mia: {nome: '📋 Mia lista', lista: []},
+  meme: {nome: '🐸 Meme affermate', lista: [], dex: true},
+  auto: {nome: '🤖 Automatico', lista: [], dex: true},
+  nate: {nome: '🐣 Nuove nate', lista: [], dex: true}
+};
+
+BS.impostazioniBase = () => ({
+  cicloSec: 20,
+  pausaBtc: {attiva: true, sogliaPct: 3},              // BTC −3% in 24h → niente nuovi acquisti (le uscite continuano)
+  costi: {feePct: 0.1, slipPct: 0.1, prioUsd: 0.01},   // simulazione: commissione e slippage per lato, priority fee in $ per operazione
+  tettoCryptoSim: 0,                                    // $ massimi su una stessa crypto sommando tutti i bot in simulazione (0 = nessun tetto)
+  paramStrategie: {},                                   // modifiche dell'utente ai parametri delle strategie
+  iniettate: [],                                        // strategie iniettate (regole JSON, mai codice)
+  guidaFatta: false,
+  nateReale: false, tettoNate: 5,                       // nuove nate in reale: solo con sblocco apposito, $ massimi per token
+  reale: {rpc: 'https://api.mainnet-beta.solana.com', jupKey: '', sbloccoManuale: false, riservaSol: 0.02,
+    slippageMaxPct: 1, impattoMaxPct: 1, divergenzaMaxPct: 3, solCommissioniMax: 0.005, phantom: false}
+});
+
+function nuovoBot(o = {}) {
+  const liv = BS.LIVELLI[o.livello || 'normale'], budget = u.num(o.budget) ? o.budget : 100;
+  const strat = o.strategia || 'trend';
+  return {
+    id: o.id || 0, nome: o.nome || 'Bot', modo: 'sim', acceso: !!o.acceso,
+    strategia: strat, tf: o.tf || '1h',
+    ordine: {tipo: o.ordine || BS.strategie.ELENCO[strat].ordineConsigliato, distAtr: 0.3, tolPct: 0.2, scadenzaCandele: 6},
+    universo: {tipo: o.universo || 'eco', lista: u.copia((BS.UNIVERSI[o.universo || 'eco'] || BS.UNIVERSI.eco).lista)},
+    soldi: {budget, importoModo: 'fisso', importo: liv.importo, rischioPct: 1, posMax: liv.posMax, frenoUsd: u.r6(budget * liv.frenoPct / 100), vendiAlFreno: false, livello: o.livello || 'normale'},
+    uscite: {
+      stop: {modo: 'strategia', pct: 3}, obiettivo: {modo: 'strategia', pct: 4},
+      pareggio: {attivo: true, attivaPct: 1.5, livelloPct: 0.3},
+      trailing: {attivo: true, attivaPct: 3, distPct: 1.5},
+      scadenzaCandele: 48, regola: true, cooldownCandele: 3
+    },
+    pnl: 0, nOp: 0, vinte: 0, creato: o.ora || 0,
+    posizioni: [], ordini: [], inCorso: [], cool: {}, ultimaCandela: {}
+  };
+}
+function applicaLivello(bot, livello) {
+  const L = BS.LIVELLI[livello]; if (!L) return;
+  bot.soldi.livello = livello; bot.soldi.importo = L.importo; bot.soldi.posMax = L.posMax; bot.soldi.frenoUsd = u.r6(bot.soldi.budget * L.frenoPct / 100);
+}
+// controllo delle impostazioni di un bot: restituisce l'elenco dei problemi (vuoto = tutto ok)
+function controllaBot(b) {
+  const e = [], S = b.soldi, U = b.uscite, O = b.ordine;
+  if (!BS.strategie.ELENCO[b.strategia]) e.push('strategia sconosciuta');
+  if (!BS.TF[b.tf]) e.push('timeframe non valido');
+  if (!(u.num(S.budget) && S.budget > 0)) e.push('budget deve essere > 0');
+  if (S.importoModo === 'fisso' && !(u.num(S.importo) && S.importo >= 1)) e.push('importo per operazione: almeno 1 $');
+  if (S.importoModo === 'fisso' && S.importo > S.budget) e.push('importo per operazione più grande del budget');
+  if (S.importoModo === 'rischio' && !(u.num(S.rischioPct) && S.rischioPct > 0 && S.rischioPct <= 20)) e.push('rischio per operazione tra 0 e 20%');
+  if (!(Number.isInteger(S.posMax) && S.posMax >= 1 && S.posMax <= 20)) e.push('posizioni massime tra 1 e 20');
+  if (!(u.num(S.frenoUsd) && S.frenoUsd > 0)) e.push('freno di perdita deve essere > 0');
+  if (!['mercato', 'limite'].includes(O.tipo)) e.push('tipo di ordine non valido');
+  if (!(u.num(O.tolPct) && O.tolPct >= 0 && O.tolPct <= 3)) e.push('tolleranza del limite tra 0 e 3%');
+  if (!(u.num(O.distAtr) && O.distAtr >= 0 && O.distAtr <= 3)) e.push('distanza del limite tra 0 e 3 ATR');
+  if (!(Number.isInteger(O.scadenzaCandele) && O.scadenzaCandele >= 1 && O.scadenzaCandele <= 100)) e.push('scadenza del limite tra 1 e 100 candele');
+  if (U.stop.modo === 'pct' && !(u.num(U.stop.pct) && U.stop.pct > 0 && U.stop.pct < 50)) e.push('stop % tra 0 e 50');
+  if (U.obiettivo.modo === 'pct' && !(u.num(U.obiettivo.pct) && U.obiettivo.pct > 0 && U.obiettivo.pct <= 500)) e.push('obiettivo % deve essere > 0');
+  if (U.pareggio.attivo && !(U.pareggio.livelloPct >= 0 && U.pareggio.livelloPct < U.pareggio.attivaPct)) e.push('pareggio: il livello dello stop deve essere sotto la soglia che lo attiva');
+  if (U.trailing.attivo && !(U.trailing.distPct > 0 && U.trailing.attivaPct > 0)) e.push('trailing: soglia e distanza devono essere > 0');
+  if (!(Number.isInteger(U.scadenzaCandele) && U.scadenzaCandele >= 0)) e.push('tempo massimo: intero ≥ 0 (0 = spento)');
+  if (!b.universo.lista.length && !(BS.UNIVERSI[b.universo.tipo] || {}).dex) e.push('nessuna crypto nell\'universo');
+  if (b.modo === 'reale') {
+    const L = BS.reale.LIMITI;
+    if (S.budget > L.budgetMax) e.push('in reale il budget massimo è ' + L.budgetMax + ' $ (limite scritto nel codice)');
+    if (S.importoModo === 'fisso' && S.importo > S.budget * L.quotaOperazioneMax) e.push('in reale un\'operazione può usare al massimo il ' + L.quotaOperazioneMax * 100 + '% del budget');
+    if (b.universo.lista.some(x => !x.mint)) e.push('in reale ogni crypto deve avere l\'indirizzo (mint): togli ' + b.universo.lista.filter(x => !x.mint).map(x => x.nome).join(', '));
+  }
+  return e;
+}
+BS.config = {nuovoBot, applicaLivello, controllaBot};
+})(globalThis.BS = globalThis.BS || {});

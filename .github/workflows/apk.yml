@@ -1,0 +1,47 @@
+# apk.yml → da caricare come .github/workflows/apk.yml
+# Costruisce l'APK Android (Capacitor) con le stesse prove e la stessa pagina del sito.
+# Si avvia da solo a ogni caricamento, oppure a mano: GitHub → Actions → «APK Android» → Run workflow.
+# Risultato: GitHub → Actions → ultima esecuzione → in fondo «bot-semplice-apk» (zip con dentro l'APK).
+name: APK Android
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Prove del motore (se una fallisce, niente APK)
+        run: node prove-node.js
+      - name: Pagina unica
+        run: node build.js
+      - name: Progetto Android (Capacitor)
+        run: |
+          mkdir app && cd app
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          mkdir www && cp ../_site/index.html www/index.html
+          npx cap init "AITOL" it.aitol.app --web-dir www
+          npx cap add android
+          npx cap sync android
+      - name: Compila APK
+        working-directory: app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AITOL-apk
+          path: app/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30

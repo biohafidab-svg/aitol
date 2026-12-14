@@ -1,0 +1,152 @@
+/* m20-strategie.js — REGISTRO STRATEGIE (una funzione = un posto: lo usano bot, prova rapida e, in fase 2, il Lab).
+   Le 3 incluse riprendono le regole collaudate di aioiii (solo LONG: lo short con Jupiter non esiste davvero):
+   - Rimbalzo su supporto  = famiglia "sr" del Lab (zone S/R del motore, stop sotto la zona, obiettivo alla resistenza)
+   - Trend                 = "Trend + ritracciamento" dei bot (profilo Base)
+   - Rottura               = "Breakout con volume" dei bot (profilo Base)
+   Contratto di ogni strategia:  segnale(A, P) -> null | {motivo, score, livelli, livello?, rrMin?}
+     A = analisi della candela CHIUSA (indice A.i, mai candele dopo)   P = parametri della strategia
+     livelli = {tipo:'atr', slK, tpK}  oppure  {tipo:'prezzo', stop, obiettivo}
+     livello = prezzo suggerito per l'ordine limite (se manca: chiusura − distanza del bot in ATR)
+   esci(A, P) -> null | motivo   (uscita "a regola" su candela chiusa, facoltativa) */
+(function (BS) {
+'use strict';
+const I = () => BS.ind;
+const par = (def, min, max, passo, nome, aiuto) => ({def, min, max, passo, nome, aiuto});
+
+const STRATEGIE = {
+  rimbalzo: {
+    id: 'rimbalzo', nome: 'Rimbalzo su supporto', ordineConsigliato: 'limite',
+    descr: 'compra vicino a un supporto solido, stop sotto la zona, obiettivo alla resistenza',
+    aiuto: 'Cerca la zona di supporto più vicina sotto il prezzo (zone calcolate solo con candele chiuse). Entra se la zona è solida, la probabilità di rottura è bassa e il rapporto rischio/rendimento è almeno quello minimo. Con ordine limite compra sul bordo alto della zona.',
+    parametri: {
+      lookback: par(200, 100, 300, 50, 'candele per le zone', 'Quante candele indietro guarda per trovare supporti e resistenze.'),
+      minSolid: par(55, 30, 90, 5, 'solidità minima', 'Punteggio 0-100 della zona: tocchi, tenute, rimbalzi, volume.'),
+      maxDist: par(2.0, 0.5, 4, 0.1, 'distanza max (ATR)', 'Il prezzo non deve essere più lontano di così dal supporto.'),
+      maxBreak: par(55, 20, 80, 5, 'rottura max %', 'Se la probabilità stimata che il supporto si rompa supera questo valore, non entra.'),
+      minRR: par(2.0, 1, 5, 0.1, 'rischio/rendimento min', 'Guadagno potenziale diviso perdita potenziale: sotto questo valore non entra.'),
+      stopPad: par(0.25, 0.05, 1, 0.05, 'stop sotto la zona (ATR)', 'Quanto sotto il bordo basso della zona mette lo stop.'),
+      minStopPct: par(0.6, 0.2, 3, 0.1, 'stop minimo %', 'Lo stop non è mai più vicino di così (evita uscite per rumore).'),
+      maxStopK: par(3.5, 1, 6, 0.5, 'stop massimo (ATR)', 'Se lo stop dovrebbe stare più lontano di così, non entra.'),
+      tpK: par(3.0, 1, 8, 0.5, 'obiettivo senza resistenza (ATR)', 'Se sopra non c\'è una resistenza solida, obiettivo a questa distanza.'),
+      minAtrPct: par(0.15, 0, 2, 0.05, 'movimento minimo %', 'Se la candela tipica si muove meno di così, i costi mangiano il guadagno: non entra.')
+    },
+    segnale(A, P) {
+      const i = A.i; if (i < 80) return null;
+      const px = A.close, atr = A.atr; if (!(atr > 0) || atr / px * 100 < P.minAtrPct) return null;
+      const zones = I().srZones(A, P.lookback); if (!zones) return null;
+      const pool = zones.filter(z => z.touches >= 2 && z.solidity >= P.minSolid);
+      const sup = pool.filter(z => z.hi < px).sort((a, b) => b.c - a.c)[0], res = pool.filter(z => z.lo > px).sort((a, b) => a.c - b.c)[0];
+      if (!sup) return null;
+      const lim = sup.hi, dist = (px - lim) / atr;
+      if (dist < 0.05 || dist > P.maxDist) return null;
+      const bp = I().srBreakProb('sup', sup, A, px); if (bp > P.maxBreak) return null;
+      let stop = sup.lo - P.stopPad * atr, rischio = lim - stop;
+      const rMin = Math.max(0.3 * atr, lim * P.minStopPct / 100);
+      if (rischio < rMin) { rischio = rMin; stop = lim - rMin; }
+      if (rischio > P.maxStopK * atr) return null;
+      const tp = res ? res.lo - 0.1 * atr : lim + P.tpK * atr;
+      if (!(tp - lim > 0) || (tp - lim) / rischio < P.minRR) return null;
+      return {score: sup.solidity - bp / 2 + Math.min(3, (tp - lim) / rischio) * 5, livello: lim, rrMin: P.minRR,
+        livelli: {tipo: 'prezzo', stop, obiettivo: tp},
+        motivo: 'supporto ' + BS.u.prezzo(lim) + ' (solidità ' + sup.solidity + ', rottura ' + bp + '%) · rischio/rendimento ' + ((tp - lim) / rischio).toFixed(1)};
+    },
+    esci: null
+  },
+  trend: {
+    id: 'trend', nome: 'Trend', ordineConsigliato: 'mercato',
+    descr: 'trend al rialzo (media 20 sopra la 50) + piccolo ritracciamento e ripartenza',
+    aiuto: 'Entra quando la media veloce (20) è sopra la lenta (50) e sale, il prezzo è appena tornato a toccare la media 20 e riparte con una candela verde, RSI in fascia e volume sufficiente. Esce anche se la media 20 scende sotto la 50.',
+    parametri: {
+      slK: par(1.5, 0.5, 5, 0.1, 'stop (ATR)', 'Distanza dello stop dall\'ingresso, in multipli dell\'ATR (movimento tipico di una candela).'),
+      tpK: par(3.0, 0.5, 10, 0.1, 'obiettivo (ATR)', 'Distanza dell\'obiettivo dall\'ingresso, in ATR.'),
+      rsiMin: par(45, 20, 70, 1, 'RSI minimo', ''), rsiMax: par(68, 50, 90, 1, 'RSI massimo', ''),
+      volMin: par(1.2, 0, 5, 0.1, 'volume minimo (× media)', 'Volume della candela rispetto alla media delle 20 precedenti.'),
+      touch: par(6, 2, 20, 1, 'candele per il ritracciamento', 'Entro quante candele il prezzo deve aver toccato la media 20.'),
+      chase: par(0.5, 0.1, 2, 0.1, 'inseguimento max (ATR)', 'Se il prezzo è già scappato più di così sopra la chiusura del segnale, non compra.')
+    },
+    segnale(A, K) {
+      const i = A.i; if (i < 60) return null;
+      if (!(A.e20[i] > A.e50[i] && A.close > A.e50[i] && A.e50[i] > A.e50[i - 5])) return null;
+      let touched = false; for (let k = i - Math.round(K.touch); k < i; k++) if (A.lo[k] <= A.e20[k] * 1.001 || A.r[k] < K.rsiMin) touched = true;
+      if (!touched) return null;
+      if (!(A.close > A.e20[i] && A.close > A.op[i])) return null;
+      if (!(A.r[i] >= K.rsiMin && A.r[i] <= K.rsiMax && A.r[i] > A.r[i - 1])) return null;
+      if (A.volRatio < K.volMin) return null;
+      return {score: A.volRatio, livelli: {tipo: 'atr', slK: K.slK, tpK: K.tpK}, chase: K.chase,
+        motivo: 'trend rialzista + ripartenza (RSI ' + A.r[i].toFixed(0) + ', volume ×' + A.volRatio.toFixed(1) + ')'};
+    },
+    esci(A) { return A.e20[A.i] < A.e50[A.i] ? 'fine del trend' : null; }
+  },
+  rottura: {
+    id: 'rottura', nome: 'Rottura', ordineConsigliato: 'mercato',
+    descr: 'chiusura sopra il massimo delle ultime candele, con volume e corpo pieno',
+    aiuto: 'Entra quando la candela chiude sopra il massimo delle N candele precedenti, con volume alto, RSI in fascia, sopra la media 20 e con un corpo pieno (non solo un\'ombra). Esce anche se chiude sotto la media 20.',
+    parametri: {
+      slK: par(1.8, 0.5, 5, 0.1, 'stop (ATR)', ''), tpK: par(6.0, 0.5, 12, 0.5, 'obiettivo (ATR)', ''),
+      look: par(20, 5, 60, 1, 'candele del massimo', 'Il prezzo deve chiudere sopra il massimo di queste candele.'),
+      volMin: par(2.0, 0, 6, 0.1, 'volume minimo (× media)', ''),
+      rsiMin: par(55, 30, 80, 1, 'RSI minimo', ''), rsiMax: par(82, 60, 95, 1, 'RSI massimo', ''),
+      body: par(0.5, 0.1, 1, 0.05, 'corpo minimo', 'Corpo della candela diviso il suo intervallo massimo-minimo.'),
+      chase: par(1.0, 0.1, 3, 0.1, 'inseguimento max (ATR)', '')
+    },
+    segnale(A, K) {
+      const i = A.i; if (i < 60) return null;
+      let ext = -Infinity; for (let k = i - Math.round(K.look); k < i; k++) ext = Math.max(ext, A.hi[k]);
+      if (!(A.close > ext)) return null;
+      if (A.volRatio < K.volMin) return null;
+      if (!(A.r[i] >= K.rsiMin && A.r[i] <= K.rsiMax)) return null;
+      if (!(A.close > A.e20[i])) return null;
+      const rng = A.hi[i] - A.lo[i]; if (!(rng > 0 && (A.close - A.op[i]) / rng >= K.body)) return null;
+      return {score: A.volRatio, livelli: {tipo: 'atr', slK: K.slK, tpK: K.tpK}, chase: K.chase,
+        motivo: 'rottura del massimo a ' + Math.round(K.look) + ' candele (volume ×' + A.volRatio.toFixed(1) + ', RSI ' + A.r[i].toFixed(0) + ')'};
+    },
+    esci(A) { return A.close < A.e20[A.i] ? 'sotto la media 20' : null; }
+  },
+  slancio: {
+    id: 'slancio', nome: 'Slancio', ordineConsigliato: 'mercato',
+    descr: 'per meme e nuove nate: rottura di breve con volume forte, stop stretto',
+    aiuto: 'Pensata per token con poca storia, dove supporti e resistenze non hanno senso: entra quando la candela chiude sopra il massimo delle ultime candele con un volume molto più alto del solito e un corpo pieno, RSI non già esagerato. Stop stretto e uscita rapida se chiude sotto la media 20. Serve comunque un minimo di 60 candele (con 5 minuti: circa 5 ore di vita).',
+    parametri: {
+      slK: par(1.2, 0.5, 4, 0.1, 'stop (ATR)', ''), tpK: par(2.5, 0.5, 10, 0.5, 'obiettivo (ATR)', ''),
+      look: par(10, 3, 40, 1, 'candele del massimo', ''), volMin: par(2.5, 1, 10, 0.1, 'volume minimo (× media)', ''),
+      rsiMax: par(85, 60, 98, 1, 'RSI massimo', 'Sopra questo valore il movimento è considerato già esaurito.'), body: par(0.5, 0.1, 1, 0.05, 'corpo minimo', ''),
+      chase: par(0.6, 0.1, 3, 0.1, 'inseguimento max (ATR)', '')
+    },
+    segnale(A, K) {
+      const i = A.i; if (i < 30) return null;
+      let ext = -Infinity; for (let k = i - Math.round(K.look); k < i; k++) ext = Math.max(ext, A.hi[k]);
+      if (!(A.close > ext) || A.volRatio < K.volMin || !(A.close > A.e20[i]) || A.r[i] > K.rsiMax) return null;
+      const rng = A.hi[i] - A.lo[i]; if (!(rng > 0 && (A.close - A.op[i]) / rng >= K.body)) return null;
+      return {score: A.volRatio, livelli: {tipo: 'atr', slK: K.slK, tpK: K.tpK}, chase: K.chase, motivo: 'slancio: rottura a ' + Math.round(K.look) + ' candele con volume ×' + A.volRatio.toFixed(1)};
+    },
+    esci(A) { return A.close < A.e20[A.i] ? 'sotto la media 20' : null; }
+  }
+};
+const INCLUSE = Object.keys(STRATEGIE);
+// strategie iniettate (regole JSON, m21): entrano nello stesso registro, con id «u_<id>»
+function registra(def) { STRATEGIE[def.id] = def; }
+function rimuovi(id) { if (!INCLUSE.includes(id)) delete STRATEGIE[id]; }
+
+// parametri effettivi: valori di base + modifiche salvate dall'utente, sempre dentro i limiti
+function parametri(id, mod) {
+  const s = STRATEGIE[id]; if (!s) throw new Error('strategia sconosciuta: ' + id);
+  const o = {};
+  for (const k in s.parametri) {
+    const d = s.parametri[k], v = mod && BS.u.num(mod[k]) ? mod[k] : d.def;
+    o[k] = BS.u.lim(v, d.min, d.max);
+  }
+  return o;
+}
+// segnale con protezione: una strategia che va in errore non blocca il bot (restituisce null)
+function segnale(id, A, P) { try { return STRATEGIE[id].segnale(A, P); } catch (e) { return null; } }
+function esci(id, A, P) { const s = STRATEGIE[id]; if (!s || !s.esci) return null; try { return s.esci(A, P); } catch (e) { return null; } }
+
+// vista dell'analisi alla candela i (stessi array, nessun dato oltre i: verificato dalla prova "niente dati dal futuro")
+function vista(A0, c, i) {
+  const A = Object.assign({}, A0); let s = 0;
+  for (let k = i - 20; k < i; k++) s += A0.vo[k];
+  A.i = i; A.n = i + 1; A.close = A0.cl[i]; A.atr = A0.a[i]; A.t = c[i].t; A.volRatio = s / 20 > 0 ? A0.vo[i] / (s / 20) : 0; A._0 = A0;
+  return A;
+}
+BS.strategie = {ELENCO: STRATEGIE, INCLUSE, parametri, segnale, esci, vista, registra, rimuovi};
+})(globalThis.BS = globalThis.BS || {});

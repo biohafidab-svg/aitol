@@ -1,0 +1,111 @@
+/* m83-ui-impostazioni.js — pagina IMPOSTAZIONI: mercato (pausa BTC), simulazione (costi, tetto per crypto, ritmo), telefono (schermo acceso),
+   ⚙️ Avanzate (un solo punto per backup, log, prove, procedura guidata, azzeramento). */
+(function (BS) {
+'use strict';
+const u = BS.u, h = u.esc, UI = BS.ui;
+let wakeLock = null;
+
+function scarica(nome, testo, tipo) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([testo], {type: tipo || 'application/json'})); a.download = nome;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+const dataFile = () => new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+UI.scarica = scarica;
+
+UI.pagine.impostazioni = function () {
+  const A = BS.app, I = A.S.impostazioni, m = A.S.mercato, V = UI.V;
+  const mercato = () => UI.ck('₿ pausa se BTC crolla', 'imp:pausaBtc.attiva', I.pausaBtc.attiva, 'Se BTC perde più della soglia nelle ultime 24 ore, nessun bot fa nuovi acquisti. Le uscite (stop, obiettivo, trailing) continuano sempre.') +
+    (I.pausaBtc.attiva ? '<div class="bs-f">' + UI.campo('soglia −% in 24h', 'imp:pausaBtc.sogliaPct', I.pausaBtc.sogliaPct, {tipo: 'num'}) +
+      '<label><span class="bs-lt">BTC adesso</span><div class="bs-inp ' + (m.pausa ? 'yel' : '') + '" style="border-style:dashed">' + (u.num(m.btc24h) ? u.pct(m.btc24h) + (m.pausa ? ' · PAUSA' : '') : '—') + '</div></label></div>' : '');
+  const sim = () => '<div class="bs-f">' + UI.campo('commissione % per lato', 'imp:costi.feePct', I.costi.feePct, {tipo: 'num', aiuto: 'Costo applicato a ogni acquisto e a ogni vendita simulati.'}) +
+    UI.campo('slippage % per lato', 'imp:costi.slipPct', I.costi.slipPct, {tipo: 'num', aiuto: 'Prezzo peggiore rispetto a quello di Binance, su ogni operazione simulata.'}) +
+    UI.campo('priority fee $', 'imp:costi.prioUsd', I.costi.prioUsd, {tipo: 'num', aiuto: 'Costo fisso di rete Solana per ogni operazione (in dollari).'}) +
+    UI.campo('tetto per crypto $', 'imp:tettoCryptoSim', I.tettoCryptoSim, {tipo: 'num', aiuto: 'Dollari massimi su una stessa crypto sommando tutti i bot in simulazione (bot su timeframe diversi possono sommarsi). 0 = nessun tetto.'}) +
+    UI.campo('controlla ogni (secondi)', 'imp:cicloSec', I.cicloSec, {tipo: 'int', aiuto: 'Ogni quanto il bot guarda i prezzi. Le decisioni sui segnali si prendono comunque solo a candela chiusa.'}) + '</div>';
+  const schermo = () => UI.ck('tieni lo schermo acceso mentre l\'app è aperta', 'v:schermo', !!wakeLock, 'In questa fase il bot lavora solo con l\'app aperta: con lo schermo spento il telefono la sospende. Il bot in sottofondo arriva con l\'APK (fase 5).', 'schermo');
+  const proveRis = V.proveRis ? '<div style="margin-top:6px">' + (V.proveRis.carico ? '<div class="bs-vuoto">eseguo le prove…</div>' :
+    '<div class="' + (V.proveRis.ko ? 'bs-gialla' : 'bs-blu') + '">' + (V.proveRis.ko ? '✗ ' + V.proveRis.ko + ' prove NON superate' : '✓ tutte le ' + V.proveRis.righe.length + ' prove superate') + '</div>' +
+    V.proveRis.righe.map(r => '<div class="bs-prova"><span class="' + (r.ok ? 'up' : 'dn') + '">' + (r.ok ? '✓' : '✗') + '</span> ' + h(r.nome) + '<div class="d">' + h(r.dettaglio) + '</div></div>').join('')) + '</div>' : '';
+  const vecchio = A.S.bots.length && (!A.S.ultimoBackup || A.ctx.ora() - A.S.ultimoBackup > 86400e3);   // promemoria: solo qui, non in evidenza
+  const avanzate = () => UI.sez('av-backup', '💾 Backup e log', '<span class="' + (vecchio ? 'yel' : '') + '">' + (A.S.ultimoBackup ? 'ultimo ' + UI.fa(A.ctx.ora() - A.S.ultimoBackup) : 'mai') + '</span>',
+      (vecchio ? '<div class="bs-gialla"><span>💾 ultimo backup: ' + (A.S.ultimoBackup ? UI.fa(A.ctx.ora() - A.S.ultimoBackup) : 'mai') + ' · conviene farne uno</span></div>' : '') +
+      '<div class="bs-riga"><button class="bs-q" data-az="esporta">⬇️ Esporta</button><button class="bs-q" data-az="importa">⬆️ Importa</button></div>' +
+      '<button class="bs-q bs-larga" data-az="esportaLog">⬇️ Log completo (tutti i bot)</button>') +
+    UI.sez('av-reale', '💰 Reale', BS.motore.realeAperto(A.S) ? '<span class="up">aperto</span>' : 'chiuso', () => UI.realeImpostazioni()) +
+    UI.sez('av-prove', '🧪 Prove del motore', BS.prove.ELENCO.length + ' prove', '<button class="bs-hb bs-larga" style="justify-content:center" data-az="prove">▶ ESEGUI LE PROVE</button>' + proveRis) +
+    UI.sez('av-altro', '🧭 Altro', '', '<button class="bs-q bs-larga" data-az="guida">🧭 Procedura guidata</button><button class="bs-q bs-dg bs-larga" data-az="azzera">🔄 Azzera tutto</button>' +
+      '<div class="mut" style="font-size:10px;margin-top:8px">versione ' + h(BS.VERSIONE) + ' · ora del server Binance ' + (A.fonte.offset() ? (A.fonte.offset() > 0 ? '+' : '') + Math.round(A.fonte.offset() / 1000) + ' s rispetto al telefono' : 'allineata') + '</div>');
+  return UI.hh('IMPOSTAZIONI') + '<div class="bs-b">' + UI.sez('im-mercato', '₿ Mercato', I.pausaBtc.attiva ? 'pausa a −' + I.pausaBtc.sogliaPct + '%' : 'spenta', mercato, true) +
+    UI.sez('im-sim', '🧪 Simulazione', I.costi.feePct + '% + ' + I.costi.slipPct + '%', sim) +
+    UI.sez('im-schermo', '📱 Telefono', wakeLock ? 'schermo acceso' : '', schermo) +
+    UI.sez('im-av', '⚙️ Avanzate', vecchio ? '<span class="yel">💾 backup</span>' : '', avanzate) + '</div>';
+};
+
+// scelta di un file di backup (usata anche dalla procedura guidata quando lo stato è vuoto)
+UI.scegliBackup = function () {
+  let inp = document.getElementById('fileImporta');
+  if (!inp) { inp = document.createElement('input'); inp.type = 'file'; inp.id = 'fileImporta'; inp.accept = '.json,application/json'; inp.className = 'bs-nascosto'; document.body.appendChild(inp); }
+  inp.onchange = () => {
+    const f = inp.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = async () => {
+      let S; try { S = BS.stato.importa(String(r.result)); } catch (e) { UI.avvisa(e.message); return; }
+      const vuoto = !BS.app.S.bots.length && !BS.app.S.log.length;
+      if (!await UI.chiedi({titolo: 'Ripristinare il backup?', testo: S.bots.length + ' bot nel file.' + (vuoto ? '' : ' Lo stato attuale verrà sostituito (prima scarico una copia di quello attuale).'), ok: 'RIPRISTINA', rosso: !vuoto})) return;
+      if (!vuoto) scarica('bot-semplice-prima-di-importare-' + dataFile() + '.json', BS.stato.esporta(BS.app.S));
+      S.impostazioni.guidaFatta = true; BS.app.sostituisci(S); UI.guida.chiudi(); UI.avvisa('Backup ripristinato', true);
+    };
+    r.readAsText(f);
+  };
+  inp.value = ''; inp.click();
+};
+
+const RPC_OK = /^https:\/\/(api\.mainnet-beta\.solana\.com|solana-rpc\.publicnode\.com|rpc\.ankr\.com\/solana[\w/]*|[a-z0-9-]+\.helius-rpc\.com|[a-z0-9.-]+\.quiknode\.pro|solana-mainnet\.g\.alchemy\.com)(\/[\w\-/?=&.]*)?$/i;
+UI.validaImp = {'reale.rpc': v => RPC_OK.test(v) ? '' : 'Nodo non ammesso: usa api.mainnet-beta.solana.com, publicnode, ankr, helius, quiknode o alchemy (https)', 'reale.jupKey': v => !v || /^[\w-]{8,80}$/.test(v) ? '' : 'chiave Jupiter non valida'};
+UI.realeImpostazioni = function () {
+  const A = BS.app, I = A.S.impostazioni, R = I.reale;
+  return UI.ck('sblocco manuale del reale', 'sbloccoManuale', R.sbloccoManuale, 'Apre il reale anche se nessuna strategia è confermata dal Lab. Chiede due conferme. Sulla card dei bot reali resta la riga gialla «⚠ strategia non confermata», senza blocchi.', 'ckReale') +
+    UI.ck('nuove nate anche in reale', 'nateReale', I.nateReale, 'Le nuove nate (token di poche ore) sono di base solo in simulazione. Con questo sblocco anche in reale, con il tetto per token qui sotto.', 'ckReale') +
+    '<div class="bs-f">' + UI.campo('tetto nuove nate $ per token', 'imp:tettoNate', I.tettoNate, {tipo: 'num'}) +
+    UI.campo('riserva SOL commissioni', 'imp:reale.riservaSol', R.riservaSol, {tipo: 'num', aiuto: 'Sotto questa quantità di SOL nel wallet il bot non compra (servono SOL per vendere).'}) +
+    UI.campo('slippage max %', 'imp:reale.slippageMaxPct', R.slippageMaxPct, {tipo: 'num', aiuto: 'Limite massimo nel codice: ' + BS.reale.LIMITI.slippageMaxPct + '%.'}) +
+    UI.campo('impatto prezzo max %', 'imp:reale.impattoMaxPct', R.impattoMaxPct, {tipo: 'num'}) +
+    UI.campo('distanza max dal prezzo %', 'imp:reale.divergenzaMaxPct', R.divergenzaMaxPct, {tipo: 'num', aiuto: 'Se il prezzo di Jupiter è più lontano di così dal riferimento (Binance o grafico), l\'acquisto non si fa: pool sospetto o dati sbagliati.'}) +
+    UI.campo('commissione priorità max SOL', 'imp:reale.solCommissioniMax', R.solCommissioniMax, {tipo: 'num'}) +
+    UI.campo('nodo RPC Solana', 'imp:reale.rpc', R.rpc, {lungo: true, aiuto: 'Il nodo pubblico è gratuito ma lento e limitato. Puoi usare un nodo tuo (Helius, QuickNode, Alchemy, Ankr, PublicNode). Prima di sbloccare il wallet il bot controlla che sia davvero Solana mainnet.'}) +
+    UI.campo('chiave API Jupiter (facoltativa)', 'imp:reale.jupKey', R.jupKey, {lungo: true, aiuto: 'Senza chiave Jupiter concede poche richieste al secondo: va bene per pochi bot. La chiave gratuita si crea su portal.jup.ag. Resta solo su questo telefono.'}) + '</div>';
+};
+Object.assign(UI.azioni, {
+  ckReale: async el => {
+    const A = BS.app, k = el.dataset.bind, I = A.S.impostazioni, on = k === 'sbloccoManuale' ? I.reale.sbloccoManuale : I.nateReale;
+    if (!on) {
+      const t = k === 'sbloccoManuale' ? ['Apri il reale senza strategia confermata', 'Il Lab non ha confermato nessuna strategia: non c\'è nessuna prova che il bot guadagni. Con soldi veri puoi perdere quello che metti.'] : ['Nuove nate in reale', 'Token di poche ore: truffe frequenti, prezzi che crollano in minuti, rivendita a volte impossibile. Il semaforo aiuta ma non garantisce.'];
+      if (!await UI.chiedi({titolo: '1/2 · ' + t[0], testo: t[1], ok: 'HO CAPITO', rosso: true})) return;
+      if (!await UI.chiedi({titolo: '2/2 · Conferma', testo: 'Confermi lo sblocco? Lo puoi richiudere quando vuoi.', ok: 'SBLOCCA', rosso: true})) return;
+    }
+    if (k === 'sbloccoManuale') I.reale.sbloccoManuale = !on; else I.nateReale = !on;
+    A.ctx.log(null, (on ? '🔒 chiuso: ' : '🔓 sbloccato (doppia conferma): ') + (k === 'sbloccoManuale' ? 'reale manuale' : 'nuove nate in reale'), on ? 'info' : 'avviso'); A.salva(); UI.render();
+  },
+  schermo: async () => {
+    if (wakeLock) { try { await wakeLock.release(); } catch (e) {} wakeLock = null; UI.render(); return; }
+    if (!('wakeLock' in navigator)) { UI.avvisa('Questo browser non permette di tenere lo schermo acceso'); return; }
+    try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; UI.aggiorna(); }); UI.avvisa('Schermo acceso finché l\'app resta aperta', true); }
+    catch (e) { UI.avvisa('Non riuscito: ' + e.message); }
+    UI.render();
+  },
+  esporta: () => { BS.app.S.ultimoBackup = BS.app.ctx.ora(); BS.app.salva(); scarica('bot-semplice-backup-' + dataFile() + '.json', BS.stato.esporta(BS.app.S)); UI.avvisa('Backup scaricato', true); UI.render(); },
+  esportaLog: () => { const S = BS.app.S, nomi = Object.fromEntries(S.bots.map(b => [b.id, b.nome])); scarica('bot-semplice-log-' + dataFile() + '.txt', S.log.map(l => new Date(l.t).toLocaleString('it-IT') + (l.bot && nomi[l.bot] ? ' [' + nomi[l.bot] + ']' : '') + ' ' + l.testo).join('\n'), 'text/plain'); },
+  importa: () => UI.scegliBackup(),
+  prove: async () => {
+    UI.V.proveRis = {carico: true}; UI.render();
+    const righe = await BS.prove.esegui();
+    UI.V.proveRis = {righe, ko: righe.filter(r => !r.ok).length}; UI.render();
+  },
+  azzera: async () => {
+    if (!await UI.chiedi({titolo: 'Azzerare tutto?', testo: 'Spariscono bot, posizioni simulate, impostazioni e registro.', ok: 'AVANTI', rosso: true})) return;
+    if (!await UI.chiedi({titolo: 'Sei sicuro?', testo: 'Seconda conferma: l\'operazione non si annulla. Prima scarico un backup.', ok: 'AZZERA', rosso: true})) return;
+    scarica('bot-semplice-prima-di-azzerare-' + dataFile() + '.json', BS.stato.esporta(BS.app.S));
+    BS.app.sostituisci(BS.stato.nuovoStato(BS.app.ctx.ora())); UI.V.pag = 'bot'; UI.guida.apri();
+  }
+});
+})(globalThis.BS = globalThis.BS || {});

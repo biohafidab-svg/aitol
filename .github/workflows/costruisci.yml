@@ -1,0 +1,43 @@
+# .github/workflows/costruisci.yml — a ogni caricamento: esegue le prove, unisce i file in una pagina e la pubblica su GitHub Pages.
+# Se anche una sola prova fallisce, la pagina NON viene pubblicata (resta online la versione precedente).
+name: Prove e pubblicazione
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  costruisci:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Scarica i file
+        uses: actions/checkout@v4
+      - name: Prove del motore
+        run: node prove-node.js
+      - name: Unisci in una pagina
+        run: node build.js
+      - name: Prepara la pubblicazione
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  pubblica:
+    needs: costruisci
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pubblicazione.outputs.page_url }}
+    steps:
+      - name: Pubblica su GitHub Pages
+        id: pubblicazione
+        uses: actions/deploy-pages@v4

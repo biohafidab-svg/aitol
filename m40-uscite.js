@@ -1,0 +1,55 @@
+/* m40-uscite.js — USCITE E PROTEZIONE: una sola funzione usata sia dal bot dal vivo sia dalla prova rapida (stesse regole ovunque).
+   Regole fisse (revisione 1, da non perdere):
+   - nella stessa candela, se tocca sia lo stop sia l'obiettivo, vince lo STOP (caso peggiore);
+   - lo stop può solo salire (pareggio e trailing non lo abbassano mai);
+   - le protezioni si aggiornano DOPO il controllo dello stop, con il massimo raggiunto. */
+(function (BS) {
+'use strict';
+const u = BS.u;
+
+// stop e obiettivo all'ingresso: dalla strategia, oppure in % se l'utente lo ha scelto. null = livelli incoerenti (non si entra)
+function livelliIniziali(U, sig, fill, atr) {
+  const L = sig.livelli || {tipo: 'atr', slK: 1.5, tpK: 3};
+  let stop = L.tipo === 'prezzo' ? L.stop : fill - L.slK * atr, ob = L.tipo === 'prezzo' ? L.obiettivo : fill + L.tpK * atr;
+  if (U.stop.modo === 'pct') stop = fill * (1 - U.stop.pct / 100);
+  if (U.obiettivo.modo === 'pct') ob = fill * (1 + U.obiettivo.pct / 100);
+  if (!(u.num(stop) && u.num(ob) && stop > 0 && stop < fill && ob > fill)) return null;
+  // se i livelli vengono dalla strategia con un rischio/rendimento minimo, il prezzo reale di ingresso deve ancora rispettarlo
+  if (sig.rrMin && U.stop.modo !== 'pct' && U.obiettivo.modo !== 'pct' && (ob - fill) / (fill - stop) < sig.rrMin * 0.999) return null;
+  return {stop, obiettivo: ob};
+}
+function motivoStop(pos) { return pos.trailingAttivo ? 'trailing' : pos.pareggioFatto ? 'pareggio' : 'stop'; }
+// pareggio e trailing: usano il massimo raggiunto; lo stop sale soltanto
+function aggiorna(pos, alto, U) {
+  if (u.num(alto) && alto > pos.high) pos.high = alto;
+  const gain = (pos.high / pos.entry - 1) * 100 + 1e-9;   // 1e-9: evita che +1,5% diventi 1,4999999 per gli arrotondamenti
+  if (U.pareggio.attivo && gain >= U.pareggio.attivaPct) {
+    const s = pos.entry * (1 + U.pareggio.livelloPct / 100);
+    if (s > pos.stop) { pos.stop = s; pos.pareggioFatto = true; }
+  }
+  if (U.trailing.attivo && gain >= U.trailing.attivaPct) {
+    const s = pos.high * (1 - U.trailing.distPct / 100);
+    if (s > pos.stop) { pos.stop = s; pos.trailingAttivo = true; }
+  }
+}
+// candela chiusa dopo l'ingresso. soloBasso = candela in cui è avvenuto l'acquisto con limite: il massimo può essere PRIMA dell'acquisto,
+// quindi conta solo il minimo (per lo stop) e la chiusura (per le protezioni) → caso peggiore (revisione 1, punto 6)
+function suCandela(pos, k, U, soloBasso) {
+  if (k.l <= pos.stop) return {motivo: motivoStop(pos), px: Math.min(pos.stop, k.o)};
+  if (!soloBasso && k.h >= pos.obiettivo) return {motivo: 'obiettivo', px: Math.max(pos.obiettivo, k.o)};
+  aggiorna(pos, soloBasso ? k.c : k.h, U);
+  return null;
+}
+// prezzo dal vivo
+function suPrezzo(pos, p, U) {
+  if (!(p > 0)) return null;
+  if (p <= pos.stop) return {motivo: motivoStop(pos), px: p};
+  if (p >= pos.obiettivo) return {motivo: 'obiettivo', px: p};
+  aggiorna(pos, p, U);
+  return null;
+}
+// tempo massimo: dopo N candele esce, a meno che il trailing stia già proteggendo un guadagno
+function scaduta(pos, U) { return U.scadenzaCandele > 0 && pos.candele >= U.scadenzaCandele && !pos.trailingAttivo; }
+
+BS.uscite = {livelliIniziali, aggiorna, suCandela, suPrezzo, scaduta, motivoStop};
+})(globalThis.BS = globalThis.BS || {});

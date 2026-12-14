@@ -1,0 +1,59 @@
+/* m70-stato.js — STATO SALVATO sul telefono (localStorage). Ogni salvataggio è una sola scrittura (non resta mai a metà);
+   una copia di riserva (.prec) ogni 10 minuti: se lo stato principale è illeggibile si riparte da lì, senza cancellare nulla. */
+(function (BS) {
+'use strict';
+const CHIAVE = 'botsemplice.v1', MAX_LOG = 400;
+
+function nuovoStato(now) {
+  return {v: 1, creato: now || 0, impostazioni: BS.impostazioniBase(), bots: [], log: [], seq: 1, mercato: {}, ultimoGiro: 0, diario: [], semafori: {}, nomi: {}};
+}
+// completa uno stato letto da disco con i campi nuovi (aggiornamenti dell'app) senza toccare quelli esistenti
+function completa(S) {
+  const base = BS.impostazioniBase();
+  S.impostazioni = Object.assign(base, S.impostazioni || {});
+  S.impostazioni.pausaBtc = Object.assign(base.pausaBtc, S.impostazioni.pausaBtc);
+  S.impostazioni.costi = Object.assign(BS.impostazioniBase().costi, S.impostazioni.costi);
+  S.impostazioni.reale = Object.assign(BS.impostazioniBase().reale, S.impostazioni.reale);
+  if (!Array.isArray(S.impostazioni.iniettate)) S.impostazioni.iniettate = [];
+  S.diario = Array.isArray(S.diario) ? S.diario : []; S.semafori = S.semafori || {}; S.nomi = S.nomi || {};
+  Object.assign(BS.nomi, S.nomi);   // nomi delle crypto solo-Solana (per mostrarli; si compra sempre tramite indirizzo)
+  S.bots = Array.isArray(S.bots) ? S.bots : []; S.log = Array.isArray(S.log) ? S.log : []; S.mercato = S.mercato || {};
+  S.bots.forEach(b => { ['posizioni', 'ordini', 'inCorso'].forEach(k => { if (!Array.isArray(b[k])) b[k] = []; }); b.cool = b.cool || {}; b.ultimaCandela = b.ultimaCandela || {}; });
+  return S;
+}
+function leggi(storage, chiave) {
+  const t = storage.getItem(chiave); if (!t) return null;
+  const S = JSON.parse(t); if (!S || S.v !== 1 || !Array.isArray(S.bots)) throw new Error('formato sconosciuto');
+  return completa(S);
+}
+// {S, avviso}: avviso non vuoto se è servita la copia di riserva
+function carica(storage, now) {
+  try { const S = leggi(storage, CHIAVE); if (S) return {S, avviso: ''}; }
+  catch (e) {
+    try { const S = leggi(storage, CHIAVE + '.prec'); if (S) return {S, avviso: 'Lo stato salvato era illeggibile: ripristinata la copia di riserva più recente.'}; } catch (e2) {}
+    try { storage.setItem(CHIAVE + '.rotto.' + (now || 0), storage.getItem(CHIAVE)); } catch (e3) {}
+    return {S: nuovoStato(now), avviso: 'Lo stato salvato era illeggibile: conservato a parte, ripartito da zero.'};
+  }
+  return {S: nuovoStato(now), avviso: ''};
+}
+const riserve = new WeakMap();   // ultima copia di riserva, per ogni storage
+function salva(storage, S, now) {
+  const ultimaRiserva = riserve.get(storage) || 0;
+  if (BS.nomi) S.nomi = Object.fromEntries(Object.entries(BS.nomi).filter(([k]) => String(k).startsWith('sol:')));
+  const t = JSON.stringify(S, (k, v) => k === '_visti' ? undefined : v);
+  storage.setItem(CHIAVE, t);
+  if (!ultimaRiserva || (now || 0) - ultimaRiserva > 600e3) { try { storage.setItem(CHIAVE + '.prec', t); riserve.set(storage, now || 1); } catch (e) {} }
+}
+function log(S, now, bot, testo, tipo) {
+  S.log.push({t: now, bot: bot ? bot.id : 0, testo: String(testo), tipo: tipo || 'info'});
+  if (S.log.length > MAX_LOG) S.log.splice(0, S.log.length - MAX_LOG);
+}
+function esporta(S) { return JSON.stringify({app: 'bot-semplice', versione: BS.VERSIONE, esportato: new Date().toISOString(), stato: S}, null, 1); }
+function importa(testo) {
+  let o; try { o = JSON.parse(testo); } catch (e) { throw new Error('file non leggibile (non è JSON)'); }
+  const S = o && o.app === 'bot-semplice' ? o.stato : o;
+  if (!S || S.v !== 1 || !Array.isArray(S.bots)) throw new Error('non è un backup di Bot semplice');
+  return completa(S);
+}
+BS.stato = {CHIAVE, nuovoStato, carica, salva, log, esporta, importa, completa};
+})(globalThis.BS = globalThis.BS || {});
