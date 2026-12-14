@@ -204,3 +204,8 @@ button:focus,button:focus-visible,[data-az]:focus{outline:none}
 .bs-h3{font-size:12px;letter-spacing:.8px;color:var(--ok);margin:0 0 6px}
 .bs-labr{flex-wrap:wrap;row-gap:2px}.bs-labr>span:first-child{flex:1 1 100%}
 .bs-chips span[data-az]{cursor:pointer}
+/* ---- aspetto ---- */
+.bs-colori{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;margin:4px 0 6px}
+.bs-col{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--mut);min-width:0}
+.bs-col span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bs-col input[type=color]{flex:none;width:30px;height:22px;padding:0;border:1px solid var(--line);border-radius:5px;background:none}

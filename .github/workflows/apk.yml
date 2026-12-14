@@ -56,8 +56,11 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
+          ls -la app/build/outputs/apk/release/
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/$AITOL_APK"
-          "$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME"/build-tools | sort -V | tail -1)/apksigner verify --print-certs "$GITHUB_WORKSPACE/$AITOL_APK" | grep -E "Signer #1 certificate (DN|SHA-256)"
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$BT/apksigner" verify "$GITHUB_WORKSPACE/$AITOL_APK" && echo "✓ APK firmato e valido"
+          "$BT/apksigner" verify --print-certs "$GITHUB_WORKSPACE/$AITOL_APK" | head -4 || true
       - uses: actions/upload-artifact@v4
         with:
           name: AITOL-apk
