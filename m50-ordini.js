@@ -42,7 +42,7 @@ async function esegui(ctx, bot, rich, piano) {
     let e; try { e = await ex.preflight(rich.importo); } catch (er) { e = er.message; }
     if (e) { ctx.log(bot, '⏭ ' + u.nome(rich.sym) + ': acquisto non fatto · ' + e, 'avviso'); return 'fallito'; }
   }
-  const ord = {id: ctx.S.seq++, lato: rich.lato, sym: rich.sym, nome: u.nome(rich.sym), tf: pos0 ? pos0.tf : bot.tf, mint, dec: Number.isInteger(dec) ? dec : null, importo: rich.importo, qty: rich.qty, posId: rich.posId || null,
+  const ord = {id: ctx.S.seq++, lato: rich.lato, sym: rich.sym, nome: u.nome(rich.sym), tf: pos0 ? pos0.tf : (piano && piano.tf) || bot.tf, mint, dec: Number.isInteger(dec) ? dec : null, importo: rich.importo, qty: rich.qty, posId: rich.posId || null,
     prezzoRif: rich.prezzoRif, stato: 'preparato', t: ctx.ora(), piano: piano || null, motivo: rich.motivo || ''};
   bot.inCorso.push(ord); ctx.salva();                       // intento su disco prima di inviare
   ord.stato = 'inviato'; ctx.salva();
@@ -91,7 +91,7 @@ function apriPosizione(ctx, bot, ord, fill, firma) {
     lv = {stop: Math.min(p.stopPrevisto || Infinity, fill.prezzo * (1 - (U.stop.pct || 3) / 100)), obiettivo: Math.max(p.obiettivoPrevisto || 0, fill.prezzo * (1 + (U.obiettivo.pct || 4) / 100))};
     ctx.log(bot, '⚠️ ' + ord.nome + ': prezzo ottenuto lontano dal previsto, stop/obiettivo ricalcolati in %', 'avviso');
   }
-  const pos = {id: ctx.S.seq++, sym: ord.sym, nome: ord.nome, mint: p.mint || null, dec: ord.dec, qtyRaw: fill.qtyRaw || null, tf: ord.tf || bot.tf, strategia: bot.strategia, qty: fill.qty, entry: fill.prezzo, costo: fill.costo,
+  const pos = {id: ctx.S.seq++, sym: ord.sym, nome: ord.nome, mint: p.mint || null, dec: ord.dec, qtyRaw: fill.qtyRaw || null, tf: ord.tf || bot.tf, strategia: p.strategia || bot.strategia, via: bot.strategia === 'opportunista' ? 'opportunista' : null, qty: fill.qty, entry: fill.prezzo, costo: fill.costo,
     t: ctx.ora(), tCandela: p.tCandela, lastCandleT: p.tCandela, stop: lv.stop, stop0: lv.stop, obiettivo: lv.obiettivo, high: fill.prezzo, candele: 0,
     pareggioFatto: false, trailingAttivo: false, ultimo: fill.prezzo, firma: firma || null, motivo: p.motivo || ''};
   bot.posizioni.push(pos);
@@ -106,7 +106,7 @@ function chiudiPosizione(ctx, bot, pos, fill, motivo) {
   bot.cool[pos.sym] = ctx.ora() + (bot.uscite.cooldownCandele || 0) * BS.TF[pos.tf];
   // diario delle operazioni chiuse: serve al Lab per la prova DAL VIVO (candidata → confermata)
   const D = ctx.S.diario = ctx.S.diario || [];
-  D.push({s: pos.strategia, tf: pos.tf, sym: pos.sym, pnlPct: u.r6((fill.ricavo / pos.costo - 1) * 100), pnl: u.r6(pnl), b: bot.id, t: ctx.ora(), modo: bot.modo});
+  D.push({s: pos.via || pos.strategia, sub: pos.strategia, tf: pos.tf, sym: pos.sym, pnlPct: u.r6((fill.ricavo / pos.costo - 1) * 100), pnl: u.r6(pnl), b: bot.id, t: ctx.ora(), modo: bot.modo});
   if (D.length > 3000) D.splice(0, D.length - 3000);
   ctx.log(bot, (pnl >= 0 ? '✅' : '🔴') + ' venduto ' + pos.nome + ' a ' + u.prezzo(fill.prezzo) + ' · ' + (motivo || 'uscita') + ' · ' + u.usd(pnl, true) + ' (' + u.pct((fill.ricavo / pos.costo - 1) * 100) + ')', pnl >= 0 ? 'vinta' : 'persa');
   return pnl;

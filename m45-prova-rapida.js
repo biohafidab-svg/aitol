@@ -28,12 +28,21 @@ function provaRapida(c, o) {
       base = op;
     } else {
       const lim = u.num(sig.livello) ? sig.livello : A.close - O.distAtr * A.atr; if (!(lim > 0)) continue;
-      for (let x = i + 1; x <= Math.min(n - 1, i + O.scadenzaCandele); x++) if (c[x].l <= lim) { j0 = x; break; }   // solo candele DOPO l'ordine
+      // scadenza in ore (mai meno di una candela; «mai» = fino alla fine dei dati). Prima del riempimento: annullo se il prezzo
+      // scappa di +1 ATR sopra il limite (solo con scadenza) o se la candela apre sotto lo stop previsto (sempre): come il bot dal vivo
+      const ms = c[1].t - c[0].t, sm = O.scadenzaOre ? Math.max(O.scadenzaOre * 3600e3, ms) : (O.scadenzaOre === 0 ? Infinity : (O.scadenzaCandele || 6) * ms);
+      const nScad = sm === Infinity ? n : Math.max(1, Math.ceil(sm / ms)), lvL = BS.uscite.livelliIniziali(U, sig, lim, A.atr), stopP = lvL ? lvL.stop : 0;
+      for (let x = i + 1; x <= Math.min(n - 1, i + nScad); x++) {   // solo candele DOPO l'ordine
+        if (stopP > 0 && c[x].o < stopP) break;
+        if (c[x].l <= lim) { j0 = x; break; }
+        if (O.scadenzaOre && c[x].h > lim + A.atr) break;
+      }
       if (j0 < 0) continue;
       base = Math.min(lim, c[j0].o);          // aperta sotto il limite → compra all'apertura (prezzo ≤ limite)
       soloBasso = c[j0].o > lim;              // riempito dentro la candela: il suo massimo può essere prima dell'acquisto
     }
     const fill = base * (1 + slip), lv = BS.uscite.livelliIniziali(U, sig, fill, A.atr); if (!lv) continue;
+    const ss = sig.strategia || o.strategia, pp = sig.strategia ? S.parametri(ss, (S.mod || {})[ss]) : o.param;   // 🧭 esce con la strategia scelta
     const pos = {entry: fill, stop: lv.stop, obiettivo: lv.obiettivo, high: fill, candele: 0, pareggioFatto: false, trailingAttivo: false};
     let ex = null, motivo = '', jx = -1;
     for (let j = j0; j < n; j++) {
@@ -41,11 +50,11 @@ function provaRapida(c, o) {
       if (r) { ex = r.px; motivo = r.motivo; jx = j; break; }
       pos.candele++;
       if (BS.uscite.scaduta(pos, U)) { ex = c[j].c; motivo = 'tempo'; jx = j; break; }
-      if (U.regola) { const m = S.esci(o.strategia, S.vista(A0, c, j), o.param); if (m) { ex = c[j].c; motivo = m; jx = j; break; } }
+      if (U.regola) { const m = S.esci(ss, S.vista(A0, c, j), pp); if (m) { ex = c[j].c; motivo = m; jx = j; break; } }
     }
     if (ex == null) break;                    // ancora aperta alla fine dei dati: non si conta
     const costo = fill * (1 + fee), ricavo = ex * (1 - slip) * (1 - fee), pnlPct = (ricavo / costo - 1) * 100;
-    trade.push({tIn: c[j0].t, tOut: c[jx].ct, entry: fill, exit: ex * (1 - slip), pnlPct, motivo});
+    trade.push({tIn: c[j0].t, tOut: c[jx].ct, entry: fill, exit: ex * (1 - slip), pnlPct, motivo, strategia: ss});
     libero = jx + (U.cooldownCandele || 0) + 1;
   }
   return {trade, stat: stat(trade.map(t => t.pnlPct))};

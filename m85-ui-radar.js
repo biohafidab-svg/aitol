@@ -224,7 +224,7 @@ Object.assign(UI.azioni, {
   rdTg: el2 => { const k = el2.dataset.v; UI.V.radar[k] = UI.V.radar[k] ? 0 : 1; UI.salvaUI(); UI.render(); },
   rdZoom: el2 => { const O = [40, 80, 120], i = Math.max(0, Math.min(2, O.indexOf(UI.V.radar.n) + +el2.dataset.v)); UI.V.radar.n = O[i] || 80; UI.salvaUI(); UI.render(); },
   apriGrafico: el2 => {
-    Object.assign(UI.V.radar, {tab: 'c', sym: el2.dataset.sym}); UI.V.aperte.radar = true; UI.salvaUI(); UI.render();
+    Object.assign(UI.V.radar, {tab: 'c', sym: el2.dataset.sym}); UI.V.aperte.radar = true; UI.V.pag = 'strategie'; UI.salvaUI(); UI.render();   // il RADAR ora sta in STRATEGIE
     setTimeout(() => { const p = document.getElementById('radarpan'); if (p) p.scrollIntoView({behavior: 'smooth'}); }, 60);
   }
 });

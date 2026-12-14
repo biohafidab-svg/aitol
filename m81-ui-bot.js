@@ -38,7 +38,8 @@ function tabellaLive(b) {
       '<span>' + u.prezzo(p.stop) + ' ' + UI.fq(dS, 0) + prot + '</span><span>' + u.prezzo(p.obiettivo) + ' ' + UI.fq(dT, 0) + '</span><span>' + (p.costo >= 100 ? Math.round(p.costo) : p.costo.toFixed(1)) + '</span></div>';
   }).concat(b.ordini.map(o => {
     const px = BS.app.prezzi[o.sym], pct = px ? (o.livello / px - 1) * 100 : null;
-    return '<div class="bs-lr" data-az="apriGrafico" data-sym="' + h(o.sym) + '"><span class="bs-ls">' + h(o.nome) + '</span><span>' + (px ? u.prezzo(px) : '—') + '</span><span>' + u.prezzo(o.livello) + ' ' + UI.fq(pct) + (o.toccato ? ' <span class="yel">✓</span>' : '') + '</span><span class="mu">stop —</span><span class="mu">—</span><span class="mu">—</span></div>';
+    const resta = o.scade ? o.scade - BS.app.ctx.ora() : null;
+    return '<div class="bs-lr" data-az="apriGrafico" data-sym="' + h(o.sym) + '"><span class="bs-ls">🎯 ' + h(o.nome) + '</span><span>' + (px ? u.prezzo(px) : '—') + '</span><span>' + u.prezzo(o.livello) + ' ' + UI.fq(pct) + (o.toccato ? ' <span class="yel">✓</span>' : '') + '</span><span class="mu">' + (o.stopP ? u.prezzo(o.stopP) : '—') + '</span><span class="mu">' + (resta == null ? 'senza scadenza' : resta > 0 ? UI.durata(resta) : 'scade ora') + '</span><span><b class="bs-x" data-az="annullaOrdine" data-bot="' + b.id + '" data-o="' + o.id + '">✕</b></span></div>';
   }));
   return '<div class="bs-lv"><div class="bs-lr bs-lh"><span class="bs-lw"><i></i>live</span><span>ora</span><span>ingr./limite</span><span>stop</span><span>obiettivo</span><span>USD</span></div>' + rig.join('') + '</div>';
 }
@@ -46,13 +47,18 @@ function tabellaLive(b) {
 // ---------- impostazioni del bot (dentro Dettagli) ----------
 function impostazioniBot(b) {
   const id = b.id, B = p => 'bot:' + id + ':' + p, S = b.soldi, U = b.uscite, O = b.ordine, st = BS.strategie.ELENCO[b.strategia];
-  const strategia = () => UI.seg(B('strategia'), b.strategia, Object.values(BS.strategie.ELENCO).map(s => [s.id, s.nome])) +
-    UI.et('TIMEFRAME', 'Durata di ogni candela. Il bot decide solo quando una candela si chiude.') + UI.seg(B('tf'), b.tf, BS.TF_ELENCO.map(t => [t, t])) +
+  const opp = b.strategia === 'opportunista', att = BS.strategie.attive();
+  const strategia = () => UI.seg(B('strategia'), b.strategia, Object.values(BS.strategie.ELENCO).filter(s => att.includes(s.id) || s.id === b.strategia).map(s => [s.id, s.nome])) +
+    (opp ? UI.et('TIMEFRAME (più di uno)', 'L\'Opportunista guarda tutti i timeframe accesi e per ogni crypto tiene il segnale migliore (una sola posizione per crypto). Spegni quelli che non vuoi. Per le crypto solo-Solana 30m e 2h non esistono e vengono saltati.') +
+        '<div class="bs-seg">' + BS.TF_ELENCO.map(t => '<button data-az="oppTf" data-bot="' + id + '" data-v="' + t + '"' + (b.opp.tfs.includes(t) ? ' class="on"' : '') + '>' + t + '</button>').join('') + '</div>' +
+        '<div class="mut" style="font-size:10.5px;margin:2px 0 4px">usa le strategie ACCESE nella pagina STRATEGIE: ' + h(att.filter(x => x !== 'opportunista').map(x => BS.strategie.ELENCO[x].nome).join(', ')) + '</div>'
+      : UI.et('TIMEFRAME', 'Durata di ogni candela. Il bot decide solo quando una candela si chiude.') + UI.seg(B('tf'), b.tf, BS.TF_ELENCO.map(t => [t, t]))) +
     UI.et('ORDINE', 'Mercato: compra subito al prezzo attuale. Limite: aspetta che il prezzo scenda al livello; compra solo se, quando lo tocca, il prezzo attuale non supera livello + tolleranza (limite onesto). Contano solo le candele dopo l\'ordine.') +
     UI.seg(B('ordine.tipo'), O.tipo, [['mercato', '🛒 a mercato'], ['limite', '🎯 limite']]) +
     (O.tipo === 'limite' ? '<div class="bs-f">' + (b.strategia === 'rimbalzo' ? '' : UI.campo('distanza (ATR)', B('ordine.distAtr'), O.distAtr, {tipo: 'num', aiuto: 'Il limite sta sotto la chiusura del segnale di questa distanza (ATR = movimento tipico di una candela). Con Rimbalzo il livello è il bordo alto del supporto.'})) +
       UI.campo('tolleranza %', B('ordine.tolPct'), O.tolPct, {tipo: 'num', aiuto: 'Dopo il tocco compra solo se il prezzo attuale è al massimo livello + questa percentuale.'}) +
-      UI.campo('scade dopo (candele)', B('ordine.scadenzaCandele'), O.scadenzaCandele, {tipo: 'int'}) + '</div>' : '') +
+      '</div>' + UI.et('SCADENZA DELL\'ORDINE', 'Quanto aspetta l\'ordine limite. Con una scadenza si annulla anche prima, da solo, se il prezzo scappa di +1 ATR sopra il limite (occasione persa) così il posto si libera; mai meno di una candela del timeframe (su 4h e 1d vale la candela intera). Con «mai» aspetta il prezzo finché arriva: si annulla solo con la ✕ sulla card o se il prezzo scende sotto lo stop previsto. Un ordine in attesa occupa un posto tra le posizioni massime.') +
+      '<div class="bs-seg">' + [[1, '1 ora'], [4, '4 ore'], [12, '12 ore'], [24, '24 ore'], [0, 'mai']].map(([v, t]) => '<button data-az="scadLim" data-bot="' + id + '" data-v="' + v + '"' + (O.scadenzaOre === v ? ' class="on"' : '') + '>' + t + '</button>').join('') + '</div>' : '') +
     UI.et('MODALITÀ', 'SIMULAZIONE: soldi finti, prezzi veri. REALE: compra e vende davvero con il wallet del bot (pagina REALE). Il reale è aperto solo se almeno una strategia è CONFERMATA dal Lab oppure con lo sblocco manuale in Impostazioni → Avanzate. Passare al reale chiede due conferme; tornare alla simulazione si può solo senza posizioni aperte.') +
     '<div class="bs-seg"><button data-az="modoSim" data-bot="' + id + '"' + (b.modo === 'sim' ? ' class="on"' : '') + '>🧪 SIMULAZIONE</button><button data-az="modoReale" data-bot="' + id + '"' + (b.modo === 'reale' ? ' class="on bs-re"' : '') + '>' + (BS.motore.realeAperto(BS.app.S) ? '💰' : '🔒') + ' REALE</button></div>' +
     '<div class="bs-f">' + UI.campo('nome del bot', B('nome'), b.nome, {lungo: true, max: 24}) + '</div>';
@@ -191,7 +197,7 @@ UI.pagine.bot = function () {
   let x = barra() + '<div id="frTot">' + (BR.length ? hud(BR, true) : '') + hud(B.filter(b => b.modo !== 'reale'), false) + '</div>' +
     '<div class="bs-riga" style="justify-content:flex-start"><button class="bs-hb" style="flex:none" data-az="nuovoBot">＋ CREA BOT</button>' + UI.qm('Crea un bot spento con impostazioni pronte: controllale in Dettagli → Impostazioni e accendilo. Per partire guidati: Impostazioni → Avanzate → procedura guidata.') + '<span></span></div>';
   x += B.length ? ordina(B).map(card).join('') : '<div class="bs-b bs-vuoto">Nessun bot.<br><button class="bs-hb" style="margin-top:8px" data-az="guida">🧭 PROCEDURA GUIDATA</button></div>';
-  x += UI.radarSezione ? UI.radarSezione() : '';
+
   return x;
 };
 
@@ -216,6 +222,13 @@ Object.assign(UI.azioni, {
   ordMenu: () => { UI.V.ordAperto = !UI.V.ordAperto; UI.render(); },
   ordSet: el => { const k = el.dataset.v, O = UI.V.ord; UI.V.ord = O.k === k ? {k, d: -O.d} : {k, d: 1}; UI.V.ordAperto = false; try { localStorage.setItem('aitol_ord', JSON.stringify(UI.V.ord)); } catch (e) {} UI.render(); },
   miniSw: () => { UI.V.mini = !UI.V.mini; UI.V.miniAperti = {}; try { localStorage.setItem('aitol_mini', JSON.stringify(UI.V.mini)); } catch (e) {} document.body.classList.toggle('mini', UI.V.mini); if (UI.V.mini) Object.keys(UI.V.aperte).forEach(k => { UI.V.aperte[k] = false; }); UI.render(); },
+  scadLim: el => { const b = trovaBot(el.dataset.bot); b.ordine.scadenzaOre = +el.dataset.v; BS.app.salva(); UI.botCambiato(b); UI.render(); },
+  oppTf: el => { const b = trovaBot(el.dataset.bot), t = el.dataset.v, L = b.opp.tfs; if (L.includes(t)) { if (L.length === 1) { UI.avvisa('Serve almeno un timeframe'); return; } b.opp.tfs = L.filter(x => x !== t); } else b.opp.tfs = BS.TF_ELENCO.filter(x => L.includes(x) || x === t); BS.app.salva(); UI.botCambiato(b); UI.render(); },
+  annullaOrdine: async el => {
+    const b = trovaBot(el.dataset.bot), o = b.ordini.find(x => String(x.id) === el.dataset.o); if (!o) return;
+    if (!await UI.chiedi({titolo: 'Annullare l\'ordine?', testo: 'Ordine limite su ' + o.nome + ' a ' + u.prezzo(o.livello) + '. Il posto si libera.', ok: 'ANNULLA ORDINE'})) return;
+    b.ordini = b.ordini.filter(x => x !== o); BS.app.ctx.log(b, '✕ ' + o.nome + ': ordine limite annullato a mano', 'info'); BS.app.salva(); UI.render();
+  },
   dettagliBot: el => { const id = 'det' + el.dataset.bot; UI.V.aperte[id] = !UI.aperta(id, false); if (!UI.V.aperte[id]) UI.V.miniAperti[el.dataset.bot] = false; UI.salvaUI(); UI.render(); },
   logBot: el => { const b = trovaBot(el.dataset.bot), L = BS.app.S.log.filter(l => l.bot === b.id).map(l => u.dataOra(l.t) + '  ' + l.testo).join('\n');
     UI.scarica('aitol-log-' + b.nome.replace(/[^\w-]+/g, '_') + '.txt', L || 'nessuna riga', 'text/plain'); },

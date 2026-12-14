@@ -226,6 +226,65 @@ P.push(
     const s2 = seg.slice(); await BS.wallet.daSegreto(s2, bl.pub); atteso(s2.every(x => x === 0), 'il segreto non viene azzerato dopo l\'uso');
     return 'wallet ' + w.corto + ' · altro wallet rifiutato · segreto azzerato';
   }},
+  {nome: 'Lab, controllo POSITIVO e NEGATIVO con tutta la catena: vantaggio vero → lo trova; prezzo casuale → non trova niente', async fn() {
+    const H1 = 3600e3, gen = (n, der, seme) => { const r = u.rng(seme), g = () => { let s = 0; for (let k = 0; k < 12; k++) s += r(); return s - 6; }; let p = 100; const c = [];
+      for (let i = 0; i < n; i++) { const o = p; p = p * Math.exp(der + 0.012 * g()); const hh = Math.max(o, p) * (1 + Math.abs(g()) * 0.005), ll = Math.min(o, p) * (1 - Math.abs(g()) * 0.005); c.push({t: 1.6e12 + i * H1, o, h: hh, l: ll, c: p, v: 1000 * (1 + r()), ct: 1.6e12 + (i + 1) * H1 - 1}); } return c; };
+    const prova = async der => {
+      const S = BS.stato.nuovoStato(0), id = 'P' + Math.random().toString(36).slice(2, 7), sims = [0, 1, 2, 3].map(i => id + i + 'USDT'), D = {};
+      sims.forEach((s, i) => { D[s] = gen(3000, der, 500 + i * 13 + Math.round(der * 1e5)); });
+      await BS.lab.esegui({S, fonte: {storia: async s => D[s]}, strategie: ['trend', 'rimbalzo'], simboli: sims, tfs: ['1h'], ora: () => 1.7e12});
+      return S.lab;
+    };
+    const pos = await prova(0.003), neg = await prova(0);
+    atteso(pos.righe.some(r => r.label === 'candidata'), 'con un vantaggio forte nei dati il Lab NON ha trovato niente: catena rotta (' + pos.righe.map(r => r.strat + ' t=' + (r.tV || 0).toFixed(1)).join(', ') + ')');
+    atteso(!neg.righe.some(r => r.label === 'candidata'), 'su prezzo casuale il Lab ha trovato una candidata: troppo permissivo');
+    return 'vantaggio vero: ' + pos.righe.filter(r => r.label === 'candidata').map(r => r.strat + ' t=' + r.tV.toFixed(1)).join(', ') + ' · casuale: nessuna candidata';
+  }},
+  {nome: 'Holm: stessa protezione di Bonferroni, meno severo dopo la prima', async fn() {
+    const r = BS.lab.holm([0.001, 0.02, 0.04, 0.3], 0.05);
+    atteso(r.passa.join() === 'true,false,false,false', 'Holm sbagliato: ' + r.passa.join());
+    const r2 = BS.lab.holm([0.004, 0.012, 0.03], 0.05);   // Bonferroni (0,0167) passerebbe solo le prime 2, Holm tutte e 3
+    atteso(r2.passa.every(x => x), 'Holm doveva passare tutte e tre');
+    return '2 casi corretti';
+  }},
+  {nome: 'Ordine limite: scadenza in ore (mai meno di una candela), «mai», annullo se il prezzo scappa o scende sotto lo stop', async fn() {
+    const sm = BS.config.scadenzaMs;
+    atteso(sm({scadenzaOre: 4}, '1h') === 4 * 3600e3 && sm({scadenzaOre: 4}, '1d') === 864e5 && sm({scadenzaOre: 0}, '1h') === null, 'calcolo della scadenza sbagliato');
+    const H = 3600e3, c = BS.prove.piatte(200);
+    const prova = async (prezzo, o) => { const E = BS.prove.ambiente({candele: {SOLUSDT: c}, prezzi: {SOLUSDT: prezzo}}), b = BS.prove.bot(E.S, {ordine: 'limite'}); b.ultimaCandela.SOLUSDT = 1e15;
+      b.ordini.push(Object.assign({id: 900, sym: 'SOLUSDT', nome: 'SOL', livello: 99, t0: 199 * H + 1, toccato: false, sig: {livelli: {tipo: 'atr', slK: 1.5, tpK: 3}}, atr: 1, stopP: 97.5, tCandela: 198 * H, motivo: 'prova'}, o)); await BS.motore.giro(E.ctx); return b; };
+    let b = await prova(99.8, {scade: 1e18}); atteso(b.ordini.length === 1, 'annullato senza motivo');
+    b = await prova(99.8, {scade: null}); atteso(b.ordini.length === 1, '«mai»: deve restare');
+    b = await prova(101, {scade: 1e18}); atteso(b.ordini.length === 0, 'prezzo scappato di oltre 1 ATR: doveva annullare');
+    b = await prova(101, {scade: null}); atteso(b.ordini.length === 1, '«mai»: aspetta il prezzo anche se sale');
+    b = await prova(97, {scade: null}); atteso(b.ordini.length === 0 && b.posizioni.length === 0, 'sotto lo stop previsto: doveva annullare senza comprare');
+    return '3 calcoli · 5 casi corretti';
+  }},
+  {nome: '🧭 Opportunista: sceglie una strategia accesa adatta al mercato; la posizione esce con le regole della strategia scelta; le spente non le usa', async fn() {
+    const c = BS.prove.serie(700, 41), A0 = BS.ind.analyze(c);
+    let n = 0, ok = true, spente = 0;
+    for (let i = 300; i < 700; i++) { const s = BS.strategie.segnale('opportunista', BS.strategie.vista(A0, c, i), BS.strategie.parametri('opportunista')); if (s) { n++; if (!BS.strategie.ELENCO[s.strategia] || s.strategia === 'opportunista' || !/🧭/.test(s.motivo)) ok = false; } }
+    BS.strategie.impostaSpente(['trend', 'rimbalzo', 'rottura', 'slancio']);
+    for (let i = 300; i < 700; i++) if (BS.strategie.segnale('opportunista', BS.strategie.vista(A0, c, i), BS.strategie.parametri('opportunista'))) spente++;
+    BS.strategie.impostaSpente([]);
+    atteso(ok, 'segnale senza strategia scelta valida');
+    atteso(spente === 0, 'ha usato strategie spente');
+    const r = BS.prova.provaRapida(c, {strategia: 'opportunista', param: BS.strategie.parametri('opportunista'), ordine: BS.config.nuovoBot().ordine, uscite: BS.config.nuovoBot().uscite, costi: {feePct: 0.1, slipPct: 0.1}});
+    atteso(r.trade.every(t => t.strategia && t.strategia !== 'opportunista'), 'nel passato una operazione non ricorda la strategia scelta');
+    return n + ' segnali · ' + r.trade.length + ' operazioni nel passato, tutte con la strategia scelta · con tutte spente: nessun segnale';
+  }},
+  {nome: 'Lab automatico: candidata → bot LAB in simulazione (max 5); dal vivo debole → si spegne; mai in reale', async fn() {
+    const E = BS.prove.ambiente(), S = E.S; S.impostazioni.labAuto = true;
+    S.lab = {righe: [0, 1, 2, 3, 4, 5, 6].map(i => ({strat: i % 2 ? 'trend' : 'rimbalzo', tf: ['5m', '15m', '30m', '1h', '2h', '4h', '1d'][i], sym: '*', base: 'candidata', label: 'candidata', tCand: 1, crypto: ['SOLUSDT'], ordine: 'mercato'}))};
+    BS.lab.automatico(E.ctx);
+    const L = S.bots.filter(b => b.lab);
+    atteso(L.length === 5 && L.every(b => b.modo === 'sim' && b.acceso), 'attesi 5 bot LAB accesi in simulazione, trovati ' + L.length);
+    S.diario = Array.from({length: 16}, (_, k) => ({s: 'rimbalzo', tf: '5m', sym: 'SOLUSDT', pnlPct: k % 2 ? -1 : 0.5, t: 10 + k}));
+    BS.lab.automatico(E.ctx);
+    const b5 = S.bots.find(b => b.lab && b.lab.tf === '5m');
+    atteso(!b5.acceso && b5.lab.stato === 'debole', 'il bot LAB debole doveva spegnersi');
+    return '5 bot LAB creati in simulazione · quello debole spento';
+  }},
   {nome: 'Codice QR dell\'indirizzo: struttura corretta (verificato anche con un lettore indipendente in sviluppo)', async fn() {
     const B = BS.qr.codifica('7xKp4RwQm2abcdEFGHjkLMNpqRSTuvWXyz12345bT9Qm2'), N = B.length;
     atteso(N === 33, 'versione inattesa: ' + N);

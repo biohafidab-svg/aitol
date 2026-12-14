@@ -71,7 +71,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v2.2.${GITHUB_RUN_NUMBER}"
+          TAG="v2.3.${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" "$GITHUB_WORKSPACE/AITOL.apk" --title "AITOL $TAG" --notes "Versione costruita da GitHub Actions (prove superate, firma fissa)." --latest
           # tiene solo le ultime 5 versioni
           gh release list --limit 100 --json tagName --jq '.[5:][].tagName' | while read t; do gh release delete "$t" --yes --cleanup-tag; done

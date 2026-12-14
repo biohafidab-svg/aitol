@@ -36,6 +36,7 @@ let occupato = false, ultimoGiroT = 0;
 const notificati = {};
 function collega() {
   A.ctx = BS.creaCtx({S: A.S, fonte, storage, esecutori: A.esecutori}); A.collegaReale(); BS.iniettate.carica(A.S);
+  BS.strategie.mod = A.S.impostazioni.paramStrategie; BS.strategie.impostaSpente(A.S.impostazioni.strategieSpente);
   // notifiche del telefono (solo APK): stesse righe del log, filtrate; la stessa riga al massimo una volta ogni 30 minuti
   const log0 = A.ctx.log;
   A.ctx.log = (bot, testo, tipo) => {
@@ -87,6 +88,7 @@ A.giroOra = async function () {
   try {
     await fonte.sincOra().catch(e => A.ctx.erroreRete('ora del server', e));
     await BS.motore.giro(A.ctx);
+    BS.lab.automatico(A.ctx);
     await BS.universi.aggiorna(A.ctx, A.deps).catch(e => A.ctx.erroreRete('universi', e));
   }
   catch (e) { A.ctx.log(null, '❌ errore: ' + (e && e.message || e), 'avviso'); }

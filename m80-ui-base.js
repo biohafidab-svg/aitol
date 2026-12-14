@@ -110,7 +110,7 @@ UI.statoTop = function () {
   const accesi = S.bots.filter(b => b.acceso).length, err = A.ctx.erroriRete().length, m = S.mercato;
   const lt = document.getElementById('ledTop'), vt = document.getElementById('verTop');   // LED del titolo: pulsa quando il bot lavora
   if (lt) lt.className = 'bs-hl ' + (!accesi ? 'off' : err ? 'h2' : '');
-  if (vt && !vt.textContent) vt.textContent = 'v' + BS.VERSIONE;
+  if (vt) vt.textContent = 'v' + ((UI.V.nativoInfo && UI.V.nativoInfo.versione) || BS.VERSIONE);   // nell'APK: il numero vero (es. 2.3.12)
   const bell = document.getElementById('bell'), bn = document.getElementById('bellN');
   if (bell) { bell.classList.toggle('err', err > 0); if (bn) bn.textContent = err || ''; }
   el.innerHTML = (S.ultimoGiro ? 'controllo ' + u.ora(S.ultimoGiro) : '') +
@@ -131,8 +131,8 @@ UI.azioni = {
   aiuto: el => UI.info('Spiegazione', el.dataset.testo),
   aggiorna: async () => {
     const G = UI.V.agg; if (!G) return;
-    if (!await UI.chiedi({titolo: 'Aggiornare AITOL?', testo: 'Scarico ' + G.tag + ' da GitHub e si apre l\'installazione di Android: tocca «Installa».\n\nBot, impostazioni e wallet restano: Android accetta l\'aggiornamento solo se è firmato con la stessa chiave di AITOL.\n\nSe hai posizioni REALI aperte, durante l\'installazione (pochi secondi) il bot è fermo.', ok: 'AGGIORNA'})) return;
-    UI.avvisa('⬇ scarico ' + G.tag + '…', true);
+    if (!await UI.chiedi({titolo: 'Aggiornare AITOL?', testo: 'Si apre lo scaricamento di ' + G.tag + ' da GitHub: quando è finito tocca il file scaricato e poi «Installa».\n\nBot, impostazioni e wallet restano: Android accetta l\'aggiornamento solo se è firmato con la stessa chiave di AITOL.\n\nSe hai posizioni REALI aperte, durante l\'installazione (pochi secondi) il bot è fermo.', ok: 'AGGIORNA'})) return;
+    UI.avvisa('⬇ apro lo scaricamento di ' + G.tag + '…', true);
     try { await BS.nativo.installaAggiornamento(G.url); } catch (e) { UI.avvisa(e.message); }
   },
   controllaAgg: () => BS.app.controllaAggiornamento(true),

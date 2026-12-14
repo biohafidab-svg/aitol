@@ -16,7 +16,7 @@ for (const f of ['MainActivity.java', 'AitolNativo.java', 'ServizioBot.java']) f
 const man = path.join(AND, 'app/src/main/AndroidManifest.xml');
 let m = leggi(man);
 const permessi = ['android.permission.FOREGROUND_SERVICE', 'android.permission.FOREGROUND_SERVICE_SPECIAL_USE', 'android.permission.WAKE_LOCK',
-  'android.permission.POST_NOTIFICATIONS', 'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', 'android.permission.REQUEST_INSTALL_PACKAGES', 'android.permission.INTERNET'];
+  'android.permission.POST_NOTIFICATIONS', 'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', 'android.permission.INTERNET'];
 const nuovi = permessi.filter(p => !m.includes('"' + p + '"')).map(p => '    <uses-permission android:name="' + p + '" />').join('\n');
 if (!m.includes('</manifest>')) ferma('manifest non riconosciuto');
 m = m.replace('</manifest>', nuovi + '\n</manifest>');
@@ -37,7 +37,7 @@ const gr = path.join(AND, 'app/build.gradle');
 let g = leggi(gr);
 const firma = !!process.env.AITOL_KS_PASS;
 g += '\n// --- AITOL ---\nandroid {\n' +
-  '    defaultConfig {\n        versionCode Integer.parseInt(System.getenv("GITHUB_RUN_NUMBER") ?: "1")\n        versionName "2.2." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")\n    }\n' +
+  '    defaultConfig {\n        versionCode Integer.parseInt(System.getenv("GITHUB_RUN_NUMBER") ?: "1")\n        versionName "2.3." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")\n    }\n' +
   (firma ? '    signingConfigs {\n        aitol {\n            storeFile file(System.getenv("AITOL_KS_FILE"))\n            storePassword System.getenv("AITOL_KS_PASS")\n            keyAlias "aitol"\n            keyPassword System.getenv("AITOL_KS_PASS")\n        }\n    }\n' +
     '    buildTypes {\n        release {\n            signingConfig signingConfigs.aitol\n            minifyEnabled false\n        }\n    }\n' : '') +
   '    lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\n';

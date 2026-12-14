@@ -4,16 +4,31 @@
 'use strict';
 const u = BS.u, h = u.esc, UI = BS.ui;
 
-function cardStrategia(s) {
-  const A = BS.app, mod = A.S.impostazioni.paramStrategie[s.id] || {}, P = BS.strategie.parametri(s.id, mod), nBot = A.S.bots.filter(b => b.strategia === s.id).length;
-  const modificati = Object.keys(mod).filter(k => mod[k] !== s.parametri[k].def).length;
+const LAB = {confermata: ['conf', 'CONFERMATA'], candidata: ['cand', 'CANDIDATA'], debole: ['dub', 'DEBOLE'], scartata: ['scar', 'SCARTATA'], 'pochi dati': ['non', 'POCHI DATI']};
+// dati utili di una strategia: uso, risultati dal vivo (operazioni simulate chiuse), giudizio e timeframe migliore del Lab
+function datiStrategia(id) {
+  const S = BS.app.S, D = (S.diario || []).filter(x => x.s === id), w = D.filter(x => x.pnlPct > 0).length;
+  const R = (S.lab && S.lab.righe || []).filter(r => r.strat === id && r.tV != null).sort((a, b) => b.tV - a.tV);
+  return {nBot: S.bots.filter(b => b.strategia === id).length, n: D.length, vinte: D.length ? Math.round(w / D.length * 100) : null,
+    media: D.length ? D.reduce((a, x) => a + x.pnlPct, 0) / D.length : null, lab: BS.lab.migliore(S, id), tf: R[0] ? R[0].tf : null, tV: R[0] ? R[0].tV : null};
+}
+function quadratino(s) {
+  const d = datiStrategia(s.id), on = BS.strategie.attive().includes(s.id), L = LAB[d.lab] || ['non', 'NON GIUDICATA'], sel = UI.V.stSel === s.id;
+  return '<div class="bs-sq' + (on ? '' : ' off') + (sel ? ' sel' : '') + '" data-az="stSel" data-s="' + h(s.id) + '">' +
+    '<div class="bs-sq-h"><b>' + h(s.nome) + '</b><button class="bs-sw' + (on ? ' on' : '') + '" data-az="stOnOff" data-s="' + h(s.id) + '" aria-label="accendi o spegni"><i></i></button></div>' +
+    '<span class="bs-lab ' + L[0] + '">' + L[1] + '</span>' + (s.iniettata ? ' <span class="bs-lab incl">TUA</span>' : '') +
+    '<div class="bs-sq-r"><span>' + (d.nBot ? '● ' + d.nBot + ' bot' : 'nessun bot') + '</span><span>' + (s.ordineConsigliato === 'limite' ? '🎯' : '🛒') + '</span></div>' +
+    '<div class="bs-sq-r"><span>' + (d.n ? d.n + ' op · ' + d.vinte + '% vinte' : 'nessuna operazione') + '</span>' + (d.n ? '<span class="' + UI.k(d.media) + '">' + u.pct(d.media) + '</span>' : '') + '</div>' +
+    (d.tf ? '<div class="bs-sq-r mut"><span>Lab: meglio su ' + d.tf + '</span><span>t ' + d.tV.toFixed(1) + '</span></div>' : '') + '</div>';
+}
+function dettaglioStrategia(s) {
+  const A = BS.app, mod = A.S.impostazioni.paramStrategie[s.id] || {}, P = BS.strategie.parametri(s.id, mod);
+  const modificati = Object.keys(mod).filter(k => s.parametri[k] && mod[k] !== s.parametri[k].def).length;
   const campi = '<div class="bs-f">' + Object.keys(s.parametri).map(k => { const d = s.parametri[k]; return UI.campo(d.nome, 'par:' + s.id + ':' + k, P[k], {tipo: Number.isInteger(d.passo) && Number.isInteger(d.def) ? 'int' : 'num', aiuto: (d.aiuto ? d.aiuto + ' ' : '') + 'Valori ammessi: ' + d.min + '–' + d.max + ' (base ' + d.def + ').'}); }).join('') + '</div>' +
     (modificati ? '<button class="bs-q bs-gl bs-larga" data-az="parBase" data-s="' + s.id + '">↺ RIPRISTINA I VALORI DI BASE</button>' : '');
-  const lab = BS.lab.migliore(A.S, s.id), LAB = {confermata: ['conf', 'CONFERMATA'], candidata: ['cand', 'CANDIDATA'], debole: ['dub', 'DEBOLE'], scartata: ['scar', 'SCARTATA'], 'pochi dati': ['non', 'POCHI DATI']}, L = LAB[lab] || ['non', 'NON GIUDICATA'];
-  return '<div class="bs-b"><div class="bs-st-h"><b>' + h(s.nome) + '</b><span class="bs-lab incl">' + (s.iniettata ? 'INIETTATA' : 'INCLUSA') + '</span><span class="bs-lab ' + L[0] + '">' + L[1] + '</span>' + UI.qm(s.aiuto + ' Etichetta: il giudizio migliore che il Lab ha dato a questa strategia (su una crypto e un timeframe). Solo CONFERMATA apre il reale.') + '</div>' +
+  return '<div class="bs-b bs-sqd"><div class="bs-st-h"><b>' + h(s.nome) + '</b>' + UI.qm(s.aiuto + ' Etichetta: il giudizio migliore del Lab per questa strategia. Solo CONFERMATA apre il reale.') + '<b class="bs-x" data-az="stSel" data-s="' + h(s.id) + '">✕</b></div>' +
     '<div class="mut" style="font-size:11px;margin-top:3px">' + h(s.descr) + '</div>' +
-    '<div style="font-size:11px;margin-top:3px" class="mut">' + (nBot ? '● in uso da ' + nBot + ' bot' : 'non in uso') + ' · ordine consigliato: ' + s.ordineConsigliato + '</div>' +
-    UI.sez('sp' + s.id, '⚙️ Parametri', modificati ? modificati + ' modificati' : 'valori di base', campi) +
+    (Object.keys(s.parametri).length ? UI.sez('sp' + s.id, '⚙️ Parametri', modificati ? modificati + ' modificati' : 'valori di base', campi) : '') +
     (s.iniettata ? '<button class="bs-q bs-larga" style="margin-top:6px" data-az="togliIniettata" data-s="' + h(s.id) + '">🗑 Togli questa strategia</button>' : '') + '</div>';
 }
 
@@ -41,12 +56,27 @@ function provaRapida() {
 
 UI.pagine.strategie = function () {
   BS.lab.aggiornaDalVivo(BS.app.S);
-  return UI.hh('STRATEGIE', 'Registro unico: le stesse strategie le usano i bot, la prova rapida e il Lab. I parametri cambiati qui valgono per tutti i bot che usano quella strategia. Puoi aggiungere strategie come regole JSON (mai codice). Etichette del Lab: CONFERMATA · CANDIDATA · DEBOLE · SCARTATA · POCHI DATI.') +
-    Object.values(BS.strategie.ELENCO).map(cardStrategia).join('') + (UI.iniezioneSezione ? UI.iniezioneSezione() : '') + (UI.labSezione ? UI.labSezione() : '') +
-    UI.hh('⚡ PROVA RAPIDA', 'Prova la strategia sul passato con le stesse regole del bot: segnale su candela chiusa, ingresso alla candela dopo (o limite onesto), stop prima dell\'obiettivo nella stessa candela, uscite e protezione del bot «Normale», costi della simulazione. Non è il Lab: non dice se la strategia è buona.') + '<div class="bs-b">' + provaRapida() + '</div>';
+  const E = Object.values(BS.strategie.ELENCO), sel = BS.strategie.ELENCO[UI.V.stSel], att = BS.strategie.attive().length;
+  return UI.hh('STRATEGIE', 'Tocca un quadratino per descrizione e parametri. Interruttore: una strategia SPENTA non si può scegliere nei bot, il Lab non la prova e l\'Opportunista non la usa (meno strategie accese = Lab meno severo). Dati: operazioni simulate già chiuse con quella strategia, % vinte e guadagno medio; «Lab: meglio su» = timeframe col giudizio migliore. Etichette: CONFERMATA · CANDIDATA · DEBOLE · SCARTATA · POCHI DATI · NON GIUDICATA.') +
+    '<div class="mut" style="font-size:10.5px;margin:-2px 0 6px">' + att + ' accese su ' + E.length + '</div>' +
+    '<div class="bs-sqg">' + E.map(quadratino).join('') + '</div>' + (sel ? dettaglioStrategia(sel) : '') +
+    (UI.iniezioneSezione ? UI.iniezioneSezione() : '') + (UI.labSezione ? UI.labSezione() : '') + (UI.radarSezione ? UI.radarSezione() : '') +
+    UI.hh('⚡ PROVA RAPIDA', 'Prova la strategia sul passato con le stesse regole del bot: segnale su candela chiusa, ingresso alla candela dopo (o limite onesto), stop prima dell\'obiettivo nella stessa candela, uscite e protezione del bot «Normale», costi della simulazione. Non è il Lab: non dice se la strategia è buona.') + '<div class="bs-b">' + UI.sez('prova', '⚡ Prova sul passato', '', provaRapida) + '</div>';
 };
 
 Object.assign(UI.azioni, {
+  stSel: el => { UI.V.stSel = UI.V.stSel === el.dataset.s ? null : el.dataset.s; UI.render(); },
+  stOnOff: async el => {
+    const A = BS.app, id = el.dataset.s, L = A.S.impostazioni.strategieSpente, spenta = L.includes(id);
+    if (!spenta) {
+      const usi = A.S.bots.filter(b => b.strategia === id);
+      if (usi.length) { UI.avvisa('Usata da ' + usi.map(b => b.nome).join(', ') + ': prima cambia la strategia del bot'); return; }
+      if (BS.strategie.attive().filter(x => x !== 'opportunista').length <= 1 && id !== 'opportunista') { UI.avvisa('Deve restare accesa almeno una strategia'); return; }
+      A.S.impostazioni.strategieSpente = L.concat([id]);
+    } else A.S.impostazioni.strategieSpente = L.filter(x => x !== id);
+    BS.strategie.impostaSpente(A.S.impostazioni.strategieSpente);
+    A.ctx.log(null, (spenta ? '🟢 strategia accesa: ' : '⚪ strategia spenta: ') + BS.strategie.ELENCO[id].nome, 'info'); A.salva(); UI.render();
+  },
   togliIniettata: async el => {
     const A = BS.app, id = el.dataset.s, usi = A.S.bots.filter(b => b.strategia === id || b.posizioni.some(p => p.strategia === id));
     if (usi.length) { UI.avvisa('In uso da ' + usi.map(b => b.nome).join(', ') + ': cambia prima la strategia del bot'); return; }

@@ -320,3 +320,17 @@ body.mini .bs-card:not(.o){cursor:pointer}
 #aspwrap input[type=range]{accent-color:var(--ok);background:transparent!important;border:0!important}
 
 .bs-agg{display:block;width:100%;margin:0 0 10px;padding:10px;font:700 12px var(--font);letter-spacing:1.5px;color:var(--bg);background:var(--ok);border:0;border-radius:6px;box-shadow:0 0 14px rgba(var(--okrgb),calc(.6*var(--glow)));cursor:pointer;animation:bsPuls 2.4s ease-in-out infinite}
+
+/* ---- strategie a quadratini ---- */
+.bs-sqg{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:8px}
+.bs-sq{border:1px solid var(--line);border-radius:8px;padding:7px 8px;background:linear-gradient(180deg,var(--sf2),var(--sf1));cursor:pointer;min-width:0;font-size:11px;display:flex;flex-direction:column;gap:4px}
+.bs-sq.sel{border-color:var(--ok);box-shadow:0 0 10px rgba(var(--okrgb),calc(.35*var(--glow)))}
+.bs-sq.off{opacity:.45}
+.bs-sq-h{display:flex;align-items:center;gap:6px}.bs-sq-h b{flex:1;font-size:12.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bs-sq-r{display:flex;justify-content:space-between;gap:6px;color:var(--txt-2)}
+.bs-sq .bs-lab{align-self:flex-start;font-size:9px}
+.bs-sw{flex:none;width:34px;height:18px;border-radius:9px;border:1px solid var(--line);background:#0b1a14;position:relative;padding:0;cursor:pointer}
+.bs-sw i{position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--mut);transition:left .15s}
+.bs-sw.on{border-color:var(--ok)}.bs-sw.on i{left:18px;background:var(--ok);box-shadow:0 0 6px var(--ok)}
+.bs-sqd .bs-st-h{display:flex;align-items:center;gap:6px}.bs-sqd .bs-st-h b:first-child{flex:1}
+.bs-x{cursor:pointer;color:var(--mut);padding:0 4px}

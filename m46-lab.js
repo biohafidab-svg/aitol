@@ -37,53 +37,106 @@ function giudica(studio, verifica, m, S0) {
   else label = 'scartata';
   return {label, nS: s.n, mS: s.mean, nV: v.n, mV: v.mean, tV: v.t, zCrit, pFortuna: pF};
 }
-// operazioni DAL VIVO (simulazione) dopo il giudizio: possono promuovere a CONFERMATA o retrocedere a DEBOLE
+// operazioni DAL VIVO (simulazione) dopo il giudizio: possono promuovere a CONFERMATA o retrocedere a DEBOLE.
+// Riga di gruppo (sym '*'): contano le operazioni di quella strategia e timeframe su QUALSIASI crypto.
 function dalVivo(S, r) {
-  const K = BS.LAB_SOGLIE, a = (S.diario || []).filter(x => x.s === r.strat && x.tf === r.tf && x.sym === r.sym && x.t > (r.tCand || Infinity)).map(x => x.pnlPct), st = stat(a);
+  const K = BS.LAB_SOGLIE, a = (S.diario || []).filter(x => x.s === r.strat && x.tf === r.tf && (r.sym === '*' || x.sym === r.sym) && x.t > (r.tCand || Infinity)).map(x => x.pnlPct), st = stat(a);
   r.nVivo = st.n; r.mVivo = st.mean;
   if (r.base === 'candidata' && st.n >= K.minVivo) r.label = st.t >= K.tVivo ? 'confermata' : 'debole';
   else r.label = r.base;
   return r;
 }
 function aggiornaDalVivo(S) { if (S.lab && S.lab.righe) S.lab.righe.forEach(r => dalVivo(S, r)); }
-function confermata(S, strat, tf, sym) { return !!(S.lab && S.lab.righe && S.lab.righe.some(r => r.strat === strat && r.tf === tf && r.sym === sym && r.label === 'confermata')); }
+function confermata(S, strat, tf, sym) { return !!(S.lab && S.lab.righe && S.lab.righe.some(r => r.strat === strat && r.tf === tf && (r.sym === '*' || r.sym === sym) && r.label === 'confermata')); }
 function migliore(S, strat) {   // etichetta migliore di una strategia (per la pagina STRATEGIE)
   const ord = ['confermata', 'candidata', 'debole', 'scartata', 'pochi dati'], R = (S.lab && S.lab.righe || []).filter(r => r.strat === strat);
   if (!R.length) return null; return R.map(r => r.label).sort((a, b) => ord.indexOf(a) - ord.indexOf(b))[0];
 }
-// giro completo del Lab (asincrono, a pezzi: l'app resta usabile)
+// HOLM (stessa protezione di Bonferroni contro la fortuna, ma meno severo senza motivo):
+// p in ordine crescente; la k-esima passa se p ≤ alfa/(m−k) e sono passate tutte quelle prima.
+function holm(p, alfa) {
+  const m = p.length, idx = p.map((v, i) => i).sort((a, b) => p[a] - p[b]), passa = new Array(m).fill(false), soglia = new Array(m), adj = new Array(m);
+  let ok = true, mx = 0;
+  idx.forEach((i, k) => { soglia[i] = alfa / (m - k); mx = Math.max(mx, Math.min(1, (m - k) * p[i])); adj[i] = mx; if (ok && p[i] <= soglia[i]) passa[i] = true; else ok = false; });
+  return {passa, soglia, adj};
+}
+// GIRO COMPLETO DEL LAB. Una prova = una strategia su un timeframe, con le operazioni di TUTTE le crypto insieme
+// (studio = primo 70% di ogni storia, verifica = ultimo 30%). Poche prove con tante operazioni = vede meglio un vantaggio vero,
+// e una strategia che funziona su tante crypto è più credibile. Per ogni prova si mostrano anche le crypto migliori (solo informazione).
 const STORIA = new Map();   // candele del Lab già scaricate (non si riscaricano a ogni prova)
+async function storiaDi(fonte, sym, tf) {
+  const kk = sym + '|' + tf, m0 = STORIA.get(kk);
+  if (m0 && Date.now() - m0.t < 30 * 60e3) return m0.K;
+  let K;
+  try { K = fonte.storia ? await fonte.storia(sym, tf, 5000) : await fonte.candele(sym, tf, 1000); STORIA.set(kk, {t: Date.now(), K}); }
+  catch (e) { if (/troppe richieste|429|418/.test(e.message)) throw new Error(e.message + ' · il Lab si ferma per non farti bloccare'); return null; }
+  if (!String(sym).startsWith('sol:')) await u.dorme(300);
+  return K;
+}
 async function esegui({S, fonte, strategie, simboli, tfs, ordine, ora, onProg}) {
-  const combos = []; strategie.forEach(st => tfs.forEach(tf => simboli.forEach(sym => combos.push({st, tf, sym}))));
-  const m = combos.length, righe = [], prec = new Map(((S.lab && S.lab.righe) || []).map(r => [r.strat + '|' + r.tf + '|' + r.sym, r]));
-  const b0 = BS.config.nuovoBot(), costi = S.impostazioni.costi, cache = {};
+  const K0 = BS.LAB_SOGLIE, gruppi = []; strategie.forEach(st => tfs.forEach(tf => gruppi.push({st, tf})));
+  const prec = new Map(((S.lab && S.lab.righe) || []).map(r => [r.strat + '|' + r.tf + '|' + r.sym, r]));
+  const b0 = BS.config.nuovoBot(), costi = S.impostazioni.costi, tot = gruppi.length * simboli.length;
   let k = 0;
-  for (const c of combos) {
-    k++; if (onProg) onProg(k, m, c);
-    let K = cache[c.sym + '|' + c.tf];
-    if (K === undefined) {   // storia lunga: una volta per crypto e timeframe, tenuta 30 minuti, con calma verso le fonti
-      const kk = c.sym + '|' + c.tf, m0 = STORIA.get(kk);
-      if (m0 && Date.now() - m0.t < 30 * 60e3) K = m0.K;
-      else {
-        if (onProg) onProg(k, m, Object.assign({}, c, {scarico: true}));
-        try { K = fonte.storia ? await fonte.storia(c.sym, c.tf, 5000) : await fonte.candele(c.sym, c.tf, 1000); STORIA.set(kk, {t: Date.now(), K}); } catch (e) { K = null; if (/troppe richieste|429|418/.test(e.message)) throw new Error(e.message + ' · il Lab si ferma per non farti bloccare'); }
-        if (!String(c.sym).startsWith('sol:')) await u.dorme(300);
-      }
-      cache[c.sym + '|' + c.tf] = K;
+  for (const g of gruppi) {
+    g.studio = []; g.verifica = []; g.perSym = []; g.nSym = 0;
+    for (const sym of simboli) {
+      k++;
+      if (String(sym).startsWith('sol:') && !BS.dex.GT_TF[g.tf]) continue;
+      let K = (STORIA.get(sym + '|' + g.tf) || {}).K;
+      if (!K) { if (onProg) onProg(k, tot, {st: g.st, tf: g.tf, sym, scarico: true}); K = await storiaDi(fonte, sym, g.tf); }
+      else if (onProg && k % 4 === 0) onProg(k, tot, {st: g.st, tf: g.tf, sym});
+      if (!K || K.length < 200) continue;
+      const ord = Object.assign({}, b0.ordine, {tipo: ordine || BS.strategie.ELENCO[g.st].ordineConsigliato});
+      const r = BS.prova.provaRapida(K, {strategia: g.st, param: BS.strategie.parametri(g.st, S.impostazioni.paramStrategie[g.st]), ordine: ord, uscite: b0.uscite, costi});
+      const cut = K[Math.floor(K.length * K0.studioPct / 100)].t, st = r.trade.filter(t => t.tIn < cut).map(t => t.pnlPct), ve = r.trade.filter(t => t.tIn >= cut).map(t => t.pnlPct);
+      g.studio.push(...st); g.verifica.push(...ve); g.nSym++; g.ordine = ord.tipo;
+      if (ve.length) g.perSym.push({sym, n: ve.length, m: stat(ve).mean});
+      if (k % 3 === 0) await u.dorme(0);
     }
-    if (!K || K.length < 200) { righe.push({strat: c.st, tf: c.tf, sym: c.sym, base: 'pochi dati', label: 'pochi dati', nS: 0, nV: 0, nota: K ? 'solo ' + K.length + ' candele' : 'candele non disponibili'}); continue; }
-    const ord = Object.assign({}, b0.ordine, {tipo: ordine || BS.strategie.ELENCO[c.st].ordineConsigliato});
-    const r = BS.prova.provaRapida(K, {strategia: c.st, param: BS.strategie.parametri(c.st, S.impostazioni.paramStrategie[c.st]), ordine: ord, uscite: b0.uscite, costi});
-    const cut = K[Math.floor(K.length * BS.LAB_SOGLIE.studioPct / 100)].t;
-    const g = giudica(r.trade.filter(t => t.tIn < cut).map(t => t.pnlPct), r.trade.filter(t => t.tIn >= cut).map(t => t.pnlPct), m);
-    const p = prec.get(c.st + '|' + c.tf + '|' + c.sym);
-    const riga = Object.assign({strat: c.st, tf: c.tf, sym: c.sym, ordine: ord.tipo, base: g.label, da: K[0].t, a: K[K.length - 1].ct}, g);
-    riga.tCand = g.label === 'candidata' ? (p && p.base === 'candidata' && p.tCand ? p.tCand : ora()) : null;   // il «dal vivo» parte dal primo giudizio positivo
-    righe.push(dalVivo(S, riga));
-    if (k % 3 === 0) await u.dorme(0);
   }
-  S.lab = {t: ora(), m, righe, soglie: Object.assign({}, BS.LAB_SOGLIE)};
+  // giudizio con Holm su tutte le prove insieme
+  const m = gruppi.length, ok = gruppi.map(g => { const s = stat(g.studio), v = stat(g.verifica); g.s = s; g.v = v; return s.n >= K0.minStudio && v.n >= K0.minVerifica && s.mean > 0; });
+  const H = holm(gruppi.map((g, i) => ok[i] ? 1 - Phi(g.v.t) : 1), K0.alfa), righe = [];
+  gruppi.forEach((g, i) => {
+    let label;
+    if (g.s.n < K0.minStudio || g.v.n < K0.minVerifica) label = 'pochi dati';
+    else if (g.s.mean <= 0) label = 'scartata';
+    else if (H.passa[i]) label = 'candidata';
+    else if (g.v.mean > 0) label = 'debole';
+    else label = 'scartata';
+    const p = prec.get(g.st + '|' + g.tf + '|*'), riga = {strat: g.st, tf: g.tf, sym: '*', nSym: g.nSym, ordine: g.ordine, base: label, nS: g.s.n, mS: g.s.mean, nV: g.v.n, mV: g.v.mean, tV: g.v.t,
+      zCrit: invPhi(1 - H.soglia[i]), pFortuna: H.adj[i], crypto: g.perSym.sort((a, b) => b.m - a.m).slice(0, 3).map(x => x.sym), nota: g.nSym ? '' : 'nessuna storia disponibile'};
+    riga.tCand = label === 'candidata' ? (p && p.base === 'candidata' && p.tCand ? p.tCand : ora()) : null;   // il «dal vivo» parte dal primo giudizio positivo
+    righe.push(dalVivo(S, riga));
+  });
+  const best = righe.filter(r => r.nV >= K0.minVerifica && r.nS >= K0.minStudio).sort((a, b) => b.tV - a.tV)[0];
+  S.lab = {t: ora(), m, righe, soglie: Object.assign({}, K0), simboli: simboli.length, migliore: best ? {strat: best.strat, tf: best.tf, t: best.tV, serve: invPhi(1 - K0.alfa / m)} : null};
   return S.lab;
 }
-BS.lab = {Phi, invPhi, stat, giudica, dalVivo, aggiornaDalVivo, confermata, migliore, esegui};
+
+// LAB AUTOMATICO (solo SIMULAZIONE): per ogni prova CANDIDATA crea e accende un bot «LAB» che raccoglie le operazioni dal vivo;
+// confermata → avviso (il reale resta una TUA scelta, con le due conferme); debole → il bot si spegne da solo. Al massimo 5 bot LAB accesi.
+const LAB_MAX = 5;
+function automatico(ctx) {
+  const S = ctx.S; if (!S.impostazioni.labAuto || !S.lab || !S.lab.righe) return;
+  aggiornaDalVivo(S);
+  S.lab.righe.forEach(r => {
+    const b = S.bots.find(x => x.lab && x.lab.strat === r.strat && x.lab.tf === r.tf);
+    if (b) {
+      if (r.label === 'debole' && b.acceso && b.lab.stato !== 'debole') { b.lab.stato = 'debole'; b.acceso = false; ctx.log(b, '🧪 ' + b.nome + ': dal vivo NON ha confermato (' + r.nVivo + ' operazioni, media ' + u.pct(r.mVivo) + ') → spento', 'avviso'); }
+      if (r.label === 'confermata' && b.lab.stato !== 'confermata') { b.lab.stato = 'confermata'; ctx.log(b, '✅ ' + BS.strategie.ELENCO[r.strat].nome + ' su ' + r.tf + ' CONFERMATA dal vivo (' + r.nVivo + ' operazioni, media ' + u.pct(r.mVivo) + '). Il reale resta una tua scelta: Dettagli → MODALITÀ, con due conferme.', 'avviso'); }
+      return;
+    }
+    if (r.label !== 'candidata' || S.bots.filter(x => x.lab && x.acceso).length >= LAB_MAX || !BS.strategie.ELENCO[r.strat]) return;
+    const nb = BS.config.nuovoBot({strategia: r.strat, tf: r.tf, ordine: r.ordine, acceso: true, universo: 'mia'});
+    nb.id = S.seq++; nb.nome = 'LAB · ' + BS.strategie.ELENCO[r.strat].nome.replace(/^🧭 /, '') + ' · ' + r.tf; nb.modo = 'sim'; nb.accesoDa = ctx.ora(); nb.creato = ctx.ora();
+    const tutte = Object.values(BS.UNIVERSI).flatMap(x => x.lista).concat(S.bots.flatMap(b => b.universo.lista));
+    nb.universo.lista = (r.crypto && r.crypto.length ? r.crypto : ['SOLUSDT']).map(sy => tutte.find(x => x.sym === sy) || {sym: sy, nome: u.nome(sy), mint: null, dec: null}).filter((x, i, a) => a.findIndex(y => y.sym === x.sym) === i);
+    nb.lab = {strat: r.strat, tf: r.tf, t: ctx.ora(), stato: 'in prova'};
+    S.bots.push(nb);
+    ctx.log(nb, '🧪 Lab automatico: ' + BS.strategie.ELENCO[r.strat].nome + ' su ' + r.tf + ' è CANDIDATA → creato e acceso «' + nb.nome + '» in SIMULAZIONE per la prova dal vivo (servono ' + BS.LAB_SOGLIE.minVivo + ' operazioni)', 'avviso');
+  });
+}
+BS.lab = {Phi, invPhi, stat, giudica, holm, dalVivo, aggiornaDalVivo, confermata, migliore, esegui, automatico, LAB_MAX};
 })(globalThis.BS = globalThis.BS || {});

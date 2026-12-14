@@ -1,7 +1,7 @@
 /* m00-base.js — spazio dei nomi BS e piccole funzioni comuni (nessuna dipendenza, gira nel browser e in Node per le prove). */
 (function (BS) {
 'use strict';
-BS.VERSIONE = '2.2.0';
+BS.VERSIONE = '2.3.0';
 BS.TF = {'5m': 300e3, '15m': 900e3, '30m': 1800e3, '1h': 3600e3, '2h': 7200e3, '4h': 14400e3, '1d': 86400e3};
 BS.TF_ELENCO = Object.keys(BS.TF);
 

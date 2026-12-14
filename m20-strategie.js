@@ -122,6 +122,37 @@ const STRATEGIE = {
     esci(A) { return A.close < A.e20[A.i] ? 'sotto la media 20' : null; }
   }
 };
+// 🧭 OPPORTUNISTA: non ha regole proprie. A ogni candela guarda il tipo di mercato (ADX e medie) e tra le strategie ACCESE
+// sceglie con regole FISSE: tendenza → Trend / Slancio, laterale → Rimbalzo, Rottura e strategie iniettate sempre ammesse;
+// tra quelle che danno segnale tiene il punteggio più alto. La posizione si ricorda la strategia scelta ed esce con le SUE regole.
+// Il Lab lo prova come una strategia unica (stesse regole, stessi costi).
+const REGIME = {trend: 'tendenza', slancio: 'tendenza', rimbalzo: 'laterale'};
+STRATEGIE.opportunista = {
+  id: 'opportunista', nome: '🧭 Opportunista', ordineConsigliato: 'mercato', multi: true,
+  descr: 'sceglie da solo strategia e timeframe tra quelli accesi, in base al tipo di mercato',
+  aiuto: 'Non ha regole proprie. A ogni candela chiusa misura il mercato: ADX alto e media 20 sopra la 50 = TENDENZA (ammessi Trend e Slancio), ADX basso = LATERALE (ammesso Rimbalzo); Rottura e le strategie aggiunte da te sono sempre ammesse. Tra le strategie accese che danno segnale sceglie quella col punteggio più alto; nel bot guarda tutti i timeframe accesi e tiene il segnale migliore, con una sola posizione per crypto. Ogni posizione esce con le regole della strategia che l\'ha aperta. Le regole di scelta sono fisse: il Lab le prova come una strategia unica.',
+  parametri: {adxT: par(25, 15, 40, 1, 'ADX tendenza', 'Sopra questo valore (con media 20 sopra la 50) il mercato è in tendenza.'), adxL: par(20, 10, 30, 1, 'ADX laterale', 'Sotto questo valore il mercato è laterale.')},
+  segnale(A, K) {
+    const A0 = A._0, i = A.i; if (!A0) return null;
+    if (!A0.adx) BS.ind.estendi(A0);
+    const adx = A0.adx ? A0.adx[i] : null, tend = adx != null && adx >= K.adxT && A.e20[i] > A.e50[i], lat = adx != null && adx <= K.adxL;
+    const reg = tend ? 'tendenza' : lat ? 'laterale' : 'misto';
+    let best = null;
+    for (const id of attive()) {
+      if (id === 'opportunista') continue;
+      const r = REGIME[id]; if (r && reg !== 'misto' && r !== reg) continue;
+      const s = segnale(id, A, parametri(id, (BS.strategie.mod || {})[id])); if (!s) continue;
+      if (!best || s.score > best.s.score) best = {id, s};
+    }
+    if (!best) return null;
+    return Object.assign({}, best.s, {strategia: best.id, motivo: '🧭 ' + STRATEGIE[best.id].nome + ' · mercato ' + reg + (adx != null ? ' (ADX ' + adx.toFixed(0) + ')' : '') + ' · ' + best.s.motivo});
+  },
+  esci() { return null; }   // le uscite sono quelle della strategia scelta (pos.strategia)
+};
+// strategie ACCESE (pagina STRATEGIE): le spente non si scelgono nei bot, il Lab non le prova e l'Opportunista non le usa
+let SPENTE = [];
+function attive() { return Object.keys(STRATEGIE).filter(id => !SPENTE.includes(id)); }
+function impostaSpente(L) { SPENTE = Array.isArray(L) ? L.slice() : []; }
 const INCLUSE = Object.keys(STRATEGIE);
 // strategie iniettate (regole JSON, m21): entrano nello stesso registro, con id «u_<id>»
 function registra(def) { STRATEGIE[def.id] = def; }
@@ -148,5 +179,5 @@ function vista(A0, c, i) {
   A.i = i; A.n = i + 1; A.close = A0.cl[i]; A.atr = A0.a[i]; A.t = c[i].t; A.volRatio = s / 20 > 0 ? A0.vo[i] / (s / 20) : 0; A._0 = A0;
   return A;
 }
-BS.strategie = {ELENCO: STRATEGIE, INCLUSE, parametri, segnale, esci, vista, registra, rimuovi};
+BS.strategie = {ELENCO: STRATEGIE, INCLUSE, parametri, segnale, esci, vista, registra, rimuovi, attive, impostaSpente, mod: {}};
 })(globalThis.BS = globalThis.BS || {});

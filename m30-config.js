@@ -34,7 +34,8 @@ BS.impostazioniBase = () => ({
   iniettate: [],                                        // strategie iniettate (regole JSON, mai codice)
   guidaFatta: false,
   nateReale: false, tettoNate: 5,
-  telefono: {sottofondo: true, notifiche: 'reale'},     // solo APK: servizio Android e notifiche del telefono
+  telefono: {sottofondo: true, notifiche: 'reale'},
+  strategieSpente: [], labAuto: true,                   // strategie spente (pagina STRATEGIE) · Lab automatico in simulazione     // solo APK: servizio Android e notifiche del telefono
   aspetto: {},                                          // solo grafica (m88)                       // nuove nate in reale: solo con sblocco apposito, $ massimi per token
   reale: {rpc: 'https://api.mainnet-beta.solana.com', jupKey: '', sbloccoManuale: false, keystore: false, riservaSol: 0.02,
     slippageMaxPct: 1, impattoMaxPct: 1, divergenzaMaxPct: 3, solCommissioniMax: 0.005, phantom: false}
@@ -46,7 +47,8 @@ function nuovoBot(o = {}) {
   return {
     id: o.id || 0, nome: o.nome || 'Bot', modo: 'sim', acceso: !!o.acceso,
     strategia: strat, tf: o.tf || '1h',
-    ordine: {tipo: o.ordine || BS.strategie.ELENCO[strat].ordineConsigliato, distAtr: 0.3, tolPct: 0.2, scadenzaCandele: 6},
+    ordine: {tipo: o.ordine || BS.strategie.ELENCO[strat].ordineConsigliato, distAtr: 0.3, tolPct: 0.2, scadenzaOre: 4},
+    opp: {tfs: ['15m', '1h', '4h']},
     universo: {tipo: o.universo || 'eco', lista: u.copia((BS.UNIVERSI[o.universo || 'eco'] || BS.UNIVERSI.eco).lista)},
     soldi: {budget, importoModo: 'fisso', importo: liv.importo, rischioPct: 1, posMax: liv.posMax, frenoUsd: u.r6(budget * liv.frenoPct / 100), vendiAlFreno: false, livello: o.livello || 'normale'},
     uscite: {
@@ -77,7 +79,8 @@ function controllaBot(b) {
   if (!['mercato', 'limite'].includes(O.tipo)) e.push('tipo di ordine non valido');
   if (!(u.num(O.tolPct) && O.tolPct >= 0 && O.tolPct <= 3)) e.push('tolleranza del limite tra 0 e 3%');
   if (!(u.num(O.distAtr) && O.distAtr >= 0 && O.distAtr <= 3)) e.push('distanza del limite tra 0 e 3 ATR');
-  if (!(Number.isInteger(O.scadenzaCandele) && O.scadenzaCandele >= 1 && O.scadenzaCandele <= 100)) e.push('scadenza del limite tra 1 e 100 candele');
+  if (![0, 1, 4, 12, 24].includes(O.scadenzaOre)) e.push('scadenza del limite: 1, 4, 12, 24 ore oppure mai');
+  if (b.strategia === 'opportunista' && !(b.opp && b.opp.tfs && b.opp.tfs.length)) e.push('🧭 Opportunista: accendi almeno un timeframe');
   if (U.stop.modo === 'pct' && !(u.num(U.stop.pct) && U.stop.pct > 0 && U.stop.pct < 50)) e.push('stop % tra 0 e 50');
   if (U.obiettivo.modo === 'pct' && !(u.num(U.obiettivo.pct) && U.obiettivo.pct > 0 && U.obiettivo.pct <= 500)) e.push('obiettivo % deve essere > 0');
   if (U.pareggio.attivo && !(U.pareggio.livelloPct >= 0 && U.pareggio.livelloPct < U.pareggio.attivaPct)) e.push('pareggio: il livello dello stop deve essere sotto la soglia che lo attiva');
@@ -92,5 +95,7 @@ function controllaBot(b) {
   }
   return e;
 }
-BS.config = {nuovoBot, applicaLivello, controllaBot};
+// scadenza di un ordine limite: ore scelte (0 = mai), ma mai meno di una candela del timeframe (bot e Lab uguali)
+function scadenzaMs(O, tf) { const ore = O && O.scadenzaOre; return ore ? Math.max(ore * 3600e3, BS.TF[tf] || 0) : null; }
+BS.config = {scadenzaMs, nuovoBot, applicaLivello, controllaBot};
 })(globalThis.BS = globalThis.BS || {});

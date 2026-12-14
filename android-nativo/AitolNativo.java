@@ -225,49 +225,16 @@ public class AitolNativo extends Plugin {
         }).start();
     }
 
-    // scarica l'APK e apre l'installazione di Android (serve il tuo tocco su «Installa»).
-    // Android accetta l'aggiornamento SOLO se è firmato con la stessa chiave dell'app installata.
+    // apre lo scaricamento dell'APK nel browser: poi tocchi il file scaricato e «Installa».
+    // (niente permesso «installare altre app»: è quello che fa scattare il blocco di Play Protect)
     @PluginMethod
     public void installaAggiornamento(PluginCall call) {
         String url = call.getString("url", "");
         if (!url.startsWith("https://github.com/" + REPO + "/releases/download/")) { call.reject("indirizzo dell'aggiornamento non valido"); return; }
-        if (Build.VERSION.SDK_INT >= 26 && !ctx().getPackageManager().canRequestPackageInstalls()) {
-            Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx().getPackageName()));
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            ctx().startActivity(i);
-            call.reject("permetti ad AITOL di installare app, poi tocca di nuovo AGGIORNA");
-            return;
-        }
-        new Thread(() -> {
-            HttpURLConnection c = null;
-            try {
-                File d = new File(ctx().getCacheDir(), "condivisi");
-                if (!d.exists()) d.mkdirs();
-                File f = new File(d, "AITOL-aggiornamento.apk");
-                String u = url;
-                for (int k = 0; k < 5; k++) {   // GitHub rimanda a un altro indirizzo per lo scaricamento
-                    c = (HttpURLConnection) new URL(u).openConnection();
-                    c.setInstanceFollowRedirects(false); c.setConnectTimeout(20000); c.setReadTimeout(60000);
-                    int st = c.getResponseCode();
-                    if (st >= 300 && st < 400) { u = c.getHeaderField("Location"); c.disconnect(); c = null; if (u == null || !u.startsWith("https://")) throw new Exception("rimando non valido"); continue; }
-                    if (st != 200) throw new Exception("GitHub ha risposto " + st);
-                    break;
-                }
-                if (c == null) throw new Exception("troppi rimandi");
-                try (InputStream in = c.getInputStream(); FileOutputStream os = new FileOutputStream(f)) {
-                    byte[] buf = new byte[65536]; int n;
-                    while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
-                }
-                Uri uri = FileProvider.getUriForFile(ctx(), ctx().getPackageName() + ".fileprovider", f);
-                Intent i = new Intent(Intent.ACTION_VIEW);
-                i.setDataAndType(uri, "application/vnd.android.package-archive");
-                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-                ctx().startActivity(i);
-                call.resolve();
-            } catch (Exception e) {
-                call.reject("aggiornamento non scaricato: " + e.getMessage());
-            } finally { if (c != null) c.disconnect(); }
-        }).start();
+        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        ctx().startActivity(i);
+        call.resolve();
     }
 
     // ---------- Keystore: il segreto del wallet cifrato con una chiave che non esce dal telefono ----------
