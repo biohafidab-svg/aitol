@@ -49,7 +49,7 @@ UI.pagine.impostazioni = function () {
   return UI.hh('IMPOSTAZIONI') + '<div class="bs-b">' + UI.sez('im-mercato', '₿ Mercato', I.pausaBtc.attiva ? 'pausa a −' + I.pausaBtc.sogliaPct + '%' : 'spenta', mercato, true) +
     UI.sez('im-sim', '🧪 Simulazione', I.costi.feePct + '% + ' + I.costi.slipPct + '%', sim) +
     UI.sez('im-schermo', '📱 Telefono', app ? (T.sottofondo ? '<span class="up">sottofondo</span>' : 'solo app aperta') : (wakeLock ? 'schermo acceso' : ''), schermo) +
-    UI.sez('im-aspetto', '🎨 Aspetto', '', () => UI.aspettoSezione()) +
+    UI.sez('im-aspetto', '🎨 Aspetto', window.ASPO ? h(document.getElementById('aspsel') ? document.getElementById('aspsel').value : '') : '', () => '<div id="aspPh"></div>') +
     UI.sez('im-av', '⚙️ Avanzate', vecchio ? '<span class="yel">💾 backup</span>' : '', avanzate) + '</div>';
 };
 

@@ -52,6 +52,7 @@ function migliore(S, strat) {   // etichetta migliore di una strategia (per la p
   if (!R.length) return null; return R.map(r => r.label).sort((a, b) => ord.indexOf(a) - ord.indexOf(b))[0];
 }
 // giro completo del Lab (asincrono, a pezzi: l'app resta usabile)
+const STORIA = new Map();   // candele del Lab già scaricate (non si riscaricano a ogni prova)
 async function esegui({S, fonte, strategie, simboli, tfs, ordine, ora, onProg}) {
   const combos = []; strategie.forEach(st => tfs.forEach(tf => simboli.forEach(sym => combos.push({st, tf, sym}))));
   const m = combos.length, righe = [], prec = new Map(((S.lab && S.lab.righe) || []).map(r => [r.strat + '|' + r.tf + '|' + r.sym, r]));
@@ -60,7 +61,16 @@ async function esegui({S, fonte, strategie, simboli, tfs, ordine, ora, onProg}) 
   for (const c of combos) {
     k++; if (onProg) onProg(k, m, c);
     let K = cache[c.sym + '|' + c.tf];
-    if (K === undefined) { try { K = fonte.storia ? await fonte.storia(c.sym, c.tf, 5000) : await fonte.candele(c.sym, c.tf, 1000); } catch (e) { K = null; } cache[c.sym + '|' + c.tf] = K; }
+    if (K === undefined) {   // storia lunga: una volta per crypto e timeframe, tenuta 30 minuti, con calma verso le fonti
+      const kk = c.sym + '|' + c.tf, m0 = STORIA.get(kk);
+      if (m0 && Date.now() - m0.t < 30 * 60e3) K = m0.K;
+      else {
+        if (onProg) onProg(k, m, Object.assign({}, c, {scarico: true}));
+        try { K = fonte.storia ? await fonte.storia(c.sym, c.tf, 5000) : await fonte.candele(c.sym, c.tf, 1000); STORIA.set(kk, {t: Date.now(), K}); } catch (e) { K = null; if (/troppe richieste|429|418/.test(e.message)) throw new Error(e.message + ' · il Lab si ferma per non farti bloccare'); }
+        if (!String(c.sym).startsWith('sol:')) await u.dorme(300);
+      }
+      cache[c.sym + '|' + c.tf] = K;
+    }
     if (!K || K.length < 200) { righe.push({strat: c.st, tf: c.tf, sym: c.sym, base: 'pochi dati', label: 'pochi dati', nS: 0, nV: 0, nota: K ? 'solo ' + K.length + ' candele' : 'candele non disponibili'}); continue; }
     const ord = Object.assign({}, b0.ordine, {tipo: ordine || BS.strategie.ELENCO[c.st].ordineConsigliato});
     const r = BS.prova.provaRapida(K, {strategia: c.st, param: BS.strategie.parametri(c.st, S.impostazioni.paramStrategie[c.st]), ordine: ord, uscite: b0.uscite, costi});

@@ -106,7 +106,7 @@ function chiudiPosizione(ctx, bot, pos, fill, motivo) {
   bot.cool[pos.sym] = ctx.ora() + (bot.uscite.cooldownCandele || 0) * BS.TF[pos.tf];
   // diario delle operazioni chiuse: serve al Lab per la prova DAL VIVO (candidata → confermata)
   const D = ctx.S.diario = ctx.S.diario || [];
-  D.push({s: pos.strategia, tf: pos.tf, sym: pos.sym, pnlPct: u.r6((fill.ricavo / pos.costo - 1) * 100), t: ctx.ora(), modo: bot.modo});
+  D.push({s: pos.strategia, tf: pos.tf, sym: pos.sym, pnlPct: u.r6((fill.ricavo / pos.costo - 1) * 100), pnl: u.r6(pnl), b: bot.id, t: ctx.ora(), modo: bot.modo});
   if (D.length > 3000) D.splice(0, D.length - 3000);
   ctx.log(bot, (pnl >= 0 ? '✅' : '🔴') + ' venduto ' + pos.nome + ' a ' + u.prezzo(fill.prezzo) + ' · ' + (motivo || 'uscita') + ' · ' + u.usd(pnl, true) + ' (' + u.pct((fill.ricavo / pos.costo - 1) * 100) + ')', pnl >= 0 ? 'vinta' : 'persa');
   return pnl;

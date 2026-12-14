@@ -4,6 +4,10 @@
 (function (BS) {
 'use strict';
 const u = BS.u, h = u.esc, UI = BS.ui;
+// errori delle fonti che QUESTO bot usa davvero (un problema di GeckoTerminal non deve sembrare un guasto di Binance)
+const erroriBot = b => { const dex = b.universo.lista.concat(b.posizioni).some(x => String(x.sym).startsWith('sol:')), cex = b.universo.lista.concat(b.posizioni).some(x => !String(x.sym).startsWith('sol:'));
+  return BS.app.ctx.erroriRete().filter(k => /GeckoTerminal/.test(k) ? dex : /Binance · candele/.test(k) ? cex : /prezzi|BTC/.test(k)); };
+UI.erroriBot = erroriBot;
 const trovaBot = id => BS.app.S.bots.find(b => String(b.id) === String(id));
 const oggiDi = b => b.giorno === new Date(BS.app.ctx.ora()).toLocaleDateString('it-IT') ? (b.pnlGiorno || 0) : 0;
 const totale = b => b.pnl + BS.motore.nonRealizzato(b);
@@ -12,12 +16,12 @@ const LIVN = k => (BS.LIVELLI[k] || {}).nome || k;
 
 // ---------- riga radar con LED (stessa logica dell'originale: spento / bloccato / errore / lavora / in ascolto) ----------
 function rigaRadar(b) {
-  const A = BS.app, now = A.ctx.ora(), err = A.ctx.erroriRete(), R = (led, t) => '<div class="bs-rad ' + led + '"><i class="bs-led"></i><span class="bs-rt">' + h(t) + '</span></div>';
+  const A = BS.app, now = A.ctx.ora(), err = erroriBot(b), R = (led, t) => '<div class="bs-rad ' + led + '"><i class="bs-led"></i><span class="bs-rt">' + h(t) + '</span></div>';
   if (!b.acceso && !b.posizioni.length) return R('off', 'spento · si accende solo se lo accendi tu');
   if (b.inCorso.length) return R('warn', 'ordine in verifica su ' + b.inCorso.map(o => o.nome).join(', ') + ' · nuovi ordini su quella crypto fermi, le altre restano sorvegliate');
   if (!b.acceso) return R('warn', 'spento · non compra, ma le ' + b.posizioni.length + ' posizioni aperte restano sorvegliate');
   if (b.blocco && b.blocco !== 'bot spento') return R('warn', 'acquisti bloccati · ' + b.blocco.replace(/^[^\w₿]+/, ''));
-  if (err.length) return R('err', 'Binance non raggiungibile (' + err.join(', ') + ') · riprovo da solo');
+  if (err.length) return R('err', err.join(', ') + ' non raggiungibile · riprovo da solo · 🔔 per i dettagli');
   const parti = [];
   if (b.ordini.length) { const ex = Math.min(...b.ordini.map(o => o.scade)); parti.push(b.ordini.length + ' ordin' + (b.ordini.length === 1 ? 'e' : 'i') + ' limite in attesa · il primo scade tra ' + UI.durata(ex - now)); }
   if (b.posizioni.length) parti.push(b.posizioni.length + ' posizion' + (b.posizioni.length === 1 ? 'e aperta' : 'i aperte') + ' · aspetto obiettivo o stop');
@@ -57,7 +61,7 @@ function impostazioniBot(b) {
     return UI.seg('', tipo, Object.keys(BS.UNIVERSI).map(k => [k, BS.UNIVERSI[k].nome]), 'universo', ' data-bot="' + id + '"') +
       (tipo === 'auto' ? '<div class="bs-blu">🤖 classifica Jupiter «punteggio organico» filtrata (verificate, liquidità ≥ ' + u.usd(BS.universi.FILTRI.auto.liqMin).replace(',00', '') + ', età ≥ ' + BS.universi.FILTRI.auto.etaGiorni + ' giorni) · si rinnova ogni 6 ore' + (b.universo.aggiornato ? ' · ultima ' + UI.fa(BS.app.ctx.ora() - b.universo.aggiornato) : ' · in arrivo') + '</div>' : '') +
       (tipo === 'nate' ? '<div class="bs-gialla"><span>🐣 token nati da ' + BS.universi.FILTRI.nate.oreMin + '–' + BS.universi.FILTRI.nate.oreMax + ' ore: rischio altissimo. ' + (b.modo === 'reale' && !BS.app.S.impostazioni.nateReale ? 'In reale servono lo sblocco apposito e il tetto per token (Avanzate).' : 'Di base solo in simulazione.') + '</span></div>' : '') +
-      '<div class="bs-chips">' + (L.length ? L.map(x => '<span' + (String(x.sym).startsWith('sol:') ? ' data-az="semaforo" data-mint="' + h(x.mint) + '"' : '') + '>' + ic(x) + h(x.nome) + '<b data-az="togliCrypto" data-bot="' + id + '" data-sym="' + h(x.sym) + '">✕</b></span>').join('') : '<span class="mut">' + (BS.UNIVERSI[tipo] && BS.UNIVERSI[tipo].dex ? 'in caricamento…' : 'nessuna') + '</span>') + '</div>' +
+      '<div class="bs-chips">' + (L.length ? L.map(x => '<span' + (String(x.sym).startsWith('sol:') ? ' data-az="semaforo" data-mint="' + h(x.mint) + '"' : '') + '>' + ic(x) + h(x.nome) + '<b data-az="togliCrypto" data-bot="' + id + '" data-sym="' + h(x.sym) + '">✕</b></span>').join('') : '<span class="mut">' + vuotaDex(b) + '</span>') + '</div>' +
       '<div class="bs-f" style="margin-top:7px"><label class="bs-lungo"><span class="bs-lt">aggiungi crypto · nome o indirizzo' + UI.qm('Scrivi il nome (es. JUP) o incolla l\'indirizzo (mint). Risultati da Binance e da Jupiter (✓ = verificata). Il bot salva e usa sempre l\'INDIRIZZO, mai il nome: due token possono avere lo stesso nome. Le crypto solo-Solana hanno il semaforo anti-truffa (🟢🟡🔴, tocca per i motivi): con 🔴 il bot non compra.') + '</span>' +
       '<input class="bs-inp" data-cerca="' + id + '" placeholder="es. JUP oppure indirizzo" autocomplete="off" autocapitalize="off"></label></div><div id="sugg' + id + '"></div>'; };
   const soldi = () => UI.seg('', S.livello, Object.keys(BS.LIVELLI).map(k => [k, BS.LIVELLI[k].icona + ' ' + BS.LIVELLI[k].nome]), 'livello', ' data-bot="' + id + '"') +
@@ -84,34 +88,92 @@ function impostazioniBot(b) {
     UI.sez('bx' + id, '🛡 Uscite e protezione', [U.pareggio.attivo ? 'pareggio' : '', U.trailing.attivo ? 'trailing' : ''].filter(Boolean).join(' · ') || 'solo stop/obiettivo', uscite);
 }
 
+// ---------- dettagli come aioiii Lite: Salute · Curva P/L · riquadri · posizioni aperte · ricomincia/elimina · ultime operazioni ----------
+const tile = (ic, et, v) => '<div class="bs-tile"><i>' + ic + ' ' + h(et) + '</i><b>' + v + '</b></div>';
+function curva(b) {
+  const D = (BS.app.S.diario || []).filter(x => x.b === b.id).slice(-60); if (D.length < 2) return '<div class="mut" style="font-size:11.5px">servono almeno 2 operazioni chiuse</div>';
+  let c = 0; const P = [0].concat(D.map(x => (c += x.pnl || 0))), mn = Math.min(...P), mx = Math.max(...P), r = mx - mn || 1, W = 300, H = 56;
+  const pt = P.map((v, k) => (k / (P.length - 1) * W).toFixed(1) + ',' + (H - 4 - (v - mn) / r * (H - 8)).toFixed(1)).join(' ');
+  return '<svg class="bs-spark" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none"><polyline points="' + pt + '" fill="none" stroke="' + (c >= 0 ? 'var(--okv)' : 'var(--badv)') + '" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>' +
+    '<div class="mut" style="font-size:11.5px">P/L cumulato delle ultime ' + D.length + ' chiusure: <span class="' + UI.k(c) + '">' + UI.n(c) + '</span></div>';
+}
+function opsBot(b) {   // solo compravendite (come l'originale), non tutte le righe del log
+  return BS.app.S.log.filter(l => l.bot === b.id && (l.tipo === 'compra' || l.tipo === 'vinta' || l.tipo === 'persa')).sort((x, y) => y.t - x.t);
+}
+function salute(b) {
+  const err = erroriBot(b);
+  if (err.length) return '<span class="dn">🔴</span> ' + h(err.join(', ') + ' non raggiungibile') + ' <span class="mut">· dettagli nella 🔔</span>';
+  if (b.blocco && b.blocco !== 'bot spento') return '🟠 ' + h(b.blocco);
+  return '🟢 nessun problema rilevato';
+}
 function dettagli(b) {
-  const err = BS.app.ctx.erroriRete(), sal = err.length ? '🟠 Binance non raggiungibile: ' + err.join(', ') : b.blocco && b.blocco !== 'bot spento' ? '🟡 ' + b.blocco : '🟢 nessun problema rilevato';
-  const ops = BS.app.S.log.filter(l => l.bot === b.id).sort((x, y) => y.t - x.t).slice(0, 15);
-  return '<div class="bs-det">' + UI.sez('bi' + b.id, '⚙️ Impostazioni · strategia, crypto, soldi, uscite', '', () => impostazioniBot(b), false) +
-    '<h3>Salute</h3><div class="mut" style="font-size:12px">' + h(sal) + '</div>' +
-    '<h3>Ultime operazioni</h3>' + (ops.length ? ops.map(l => '<div class="bs-op ' + h(l.tipo) + '"><span class="t">' + u.dataOra(l.t) + '</span>' + h(l.testo) + '</div>').join('') : '<div class="mut" style="font-size:12px">ancora niente</div>') +
-    '<h3>🗑 Elimina</h3><button class="bs-q bs-dg" data-az="eliminaBot" data-bot="' + b.id + '">🗑 Elimina bot</button></div>';
+  const S = BS.app.S, now = BS.app.ctx.ora(), so = b.soldi, ops = opsBot(b), n = UI.aperta('opn' + b.id, false) ? 25 : 5, sem = S.semafori || {};
+  const attesa = b.universo.lista.filter(x => String(x.sym).startsWith('sol:') && !sem[x.mint]).length;
+  const dd = BS.app.S.diario ? (() => { let c = 0, pk = 0, m = 0; S.diario.filter(x => x.b === b.id).forEach(x => { c += x.pnl || 0; pk = Math.max(pk, c); m = Math.max(m, pk - c); }); return m; })() : 0;
+  const imp = so.importoModo === 'fisso' ? u.usd(so.importo) : so.rischioPct + '% di rischio';
+  return '<div class="bs-det">' + UI.sez('bi' + b.id, '⚙️ Impostazioni · strategia, crypto, soldi, uscite', '', () => impostazioniBot(b) + salvato(b), false) +
+    '<h3>Salute</h3><div style="font-size:12px">' + salute(b) + (attesa ? ' · ⏳ ' + attesa + ' crypto in attesa del semaforo' : '') + '</div>' +
+    '<h3>Curva P/L</h3>' + curva(b) +
+    '<h3>Dettagli</h3><div class="bs-tiles">' +
+      tile('⏱', 'In esecuzione da', b.acceso && b.accesoDa ? UI.durata(now - b.accesoDa) : 'spento') + tile('🗂', 'Creato', b.creato > 0 ? UI.fa(now - b.creato) : '—') + tile('🔢', 'Posizioni massime', so.posMax || '—') +
+      tile('💵', 'Per operazione', imp) + tile('🔴', 'Perdita giornaliera max (freno)', u.usd(so.frenoUsd)) + tile('🔴', 'Budget', u.usd(so.budget)) +
+      tile('🔁', 'Ciclo', S.impostazioni.cicloSec + ' s') + tile('🏁', 'Chiuse · vinte', b.nOp + (b.nOp ? ' · ' + Math.round(b.vinte / b.nOp * 100) + '%' : '')) + tile('📉', 'Calo max', u.usd(dd)) +
+    '</div>' +
+    '<h3>Posizioni aperte</h3>' + (b.posizioni.length ? b.posizioni.map(p => { const px = p.ultimo || p.entry, pl = (px - p.entry) * p.qty;
+      return '<div class="bs-opx"><b>' + h(p.nome) + '</b> · qtà ' + (+p.qty).toPrecision(5) + ' · ingresso ' + u.prezzo(p.entry) + ' · ora ' + u.prezzo(px) + ' · P/L <span class="' + UI.k(pl) + '">' + UI.n(pl) + '</span><br><span class="mut">stop ' + u.prezzo(p.stop) + (p.trailingAttivo || p.pareggioFatto ? ' 🛡' : '') + ' · obiettivo ' + u.prezzo(p.obiettivo) + ' · ' + p.tf + '</span></div>'; }).join('') : '<div class="mut" style="font-size:12px">nessuna</div>') +
+    '<h3>🔄 Ricomincia da capo / 🗑 Elimina</h3><div class="bs-riga"><button class="bs-q" data-az="azzeraBot" data-bot="' + b.id + '">🔄 Azzera e riparti</button><button class="bs-q bs-dg" data-az="eliminaBot" data-bot="' + b.id + '">🗑 Elimina bot</button></div>' +
+    UI.sez('opn' + b.id, 'Ultime operazioni', ops.length ? ops.length + ' · ultima ' + u.ora(ops[0].t) : 'nessuna', () => (ops.length ? ops.slice(0, n).map(l => '<div class="bs-op ' + h(l.tipo) + '"><span class="t">' + u.dataOra(l.t) + '</span>' + h(l.testo) + '</div>').join('') : '<div class="mut" style="font-size:12px">ancora nessuna compravendita</div>') +
+      '<div class="mut" style="font-size:10.5px;margin-top:4px">Il log completo del bot si scarica con ⬇ Log.</div>', false) + '</div>';
+}
+// riga fissa in fondo alle impostazioni: conferma che tutto è salvato e quando entra in uso
+function vuotaDex(b) {   // lista vuota: dire PERCHÉ, mai un «in caricamento» che resta per sempre
+  const t = b.universo.tipo, ag = b.universo.aggiornato, OG = BS.universi.OGNI[t];
+  if (!(BS.UNIVERSI[t] || {}).dex) return 'nessuna';
+  if (t === 'meme') return 'nessuna: Jupiter non ha risposto · tocca di nuovo «Meme affermate»';
+  if (!ag) return 'primo controllo su Jupiter entro un giro…';
+  return 'nessuna ' + (t === 'nate' ? 'nuova nata' : 'crypto') + ' adatta adesso · prossimo controllo alle ' + u.ora(ag + OG);
+}
+function salvato(b) {
+  const t = UI.V.salvatoT && UI.V.salvatoT[b.id], usa = b.impUsate === b.impVer;
+  return '<div class="bs-salv"><span class="up">✓ tutto salvato</span>' + (t ? ' · ' + u.ora(t) : '') + ' · ' + (!b.acceso ? 'il bot è spento' : usa ? '<span class="up">in uso</span>' : 'in uso dal prossimo giro') +
+    UI.qm('Ogni scelta si salva nel momento in cui la tocchi: non serve un tasto Salva. Il bot la usa dal giro successivo (entro ' + BS.app.S.impostazioni.cicloSec + ' secondi). Le posizioni già aperte restano con le regole con cui sono nate: le impostazioni nuove valgono per i nuovi acquisti.') + '</div>';
+}
+// display delle crypto nella riga «oggi · totale · Op» (stesso formato dell'originale)
+window.tkHtml = function (b) {
+  const L = b && b.sims; if (!L || !L.length) return '';
+  const fm = v => u.prezzo(v), pc = v => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(Math.abs(v) < 10 ? 2 : 1) + '%';
+  const lv = l => { if (!l) return ''; let x = ' <span class="tlv"><u class="le">E ' + fm(l.e) + '</u>'; if (l.s) x += ' <u class="ls">SL ' + fm(l.s) + '<u class="lp"> ' + pc((l.s - l.e) / l.e * 100) + '</u></u>'; if (l.t) x += ' <u class="lt">TP ' + fm(l.t) + '<u class="lp"> ' + pc((l.t - l.e) / l.e * 100) + '</u></u>'; return x + '</span>'; };
+  const it = (x, i, d) => '<span class="ti' + (x.w ? ' on' : '') + (d ? ' dup' : '') + '"' + (d ? '' : ' style="--i:' + i + '"') + '><b>' + h(x.s) + '</b>' + (x.p ? ' <em>' + fm(x.p) + '</em>' : '') + lv(x.l) + '</span>';
+  return '<span class="tk" data-n="' + L.length + '"><span class="tkr">' + L.map((x, i) => it(x, i, 0)).join('') + L.map((x, i) => it(x, i, 1)).join('') + '</span></span>';
+};
+function simsDi(b) {
+  const P = BS.app.prezzi, L = b.universo.lista.slice(0, 12).map(x => {
+    const pos = b.posizioni.find(p => p.sym === x.sym), ord = b.ordini.find(o => o.sym === x.sym);
+    return {s: x.nome, p: P[x.sym] || (pos && pos.ultimo) || 0, w: !!(pos || ord), l: pos ? {e: pos.entry, s: pos.stop, t: pos.obiettivo} : null, i0: pos || ord ? 0 : 1};
+  });
+  return window.TKORD === 'aperte' ? L.sort((x, y) => x.i0 - y.i0) : L;
 }
 
 function card(b) {
-  const tot = totale(b), oggi = oggiDi(b), now = BS.app.ctx.ora(), lavora = b.posizioni.length || b.ordini.length || b.inCorso.length, err = BS.app.ctx.erroriRete().length;
+  const tot = totale(b), oggi = oggiDi(b), now = BS.app.ctx.ora(), lavora = b.posizioni.length || b.ordini.length || b.inCorso.length, err = erroriBot(b).length;
   const ls = !b.acceso && !b.posizioni.length ? 'off' : lavora ? 'work' : 'listen';
   const hl = !b.acceso ? 'off' : err ? 'h2' : b.blocco && b.blocco !== 'bot spento' ? 'h1' : '';
   const stato = b.acceso ? '<i class="bs-hl ' + hl + '"></i>acceso' : '<i class="bs-hl off"></i>spento';
   const att = b.acceso && b.accesoDa ? '⏱ attivo da ' + UI.durata(now - b.accesoDa) : b.creato > 0 ? 'creato ' + UI.fa(now - b.creato) : '';
   const ap = UI.aperta('det' + b.id, false);
-  return '<div class="bs-card' + (b.acceso ? '' : ' bs-spento') + '"><div class="bs-r"><b><i class="bs-anello" data-lv="man" data-ls="' + ls + '"></i>' + h(b.nome) + '<i class="bs-dir">▲</i></b>' +
+  const pl = tot > 1e-9 ? 'g' : tot < -1e-9 ? 'p' : '', o = ap || (document.body.classList.contains('mini') && UI.V.miniAperti && UI.V.miniAperti[b.id]);
+  return '<div class="bs-card' + (b.acceso ? '' : ' bs-spento') + (o ? ' o' : '') + '" data-bt="' + (b.modo === 'reale' ? 'mreal' : 'msim') + '" data-on="' + (b.acceso ? 1 : 0) + '" data-pl="' + pl + '" data-bid="' + b.id + '"><div class="bs-r"><b><i class="bs-anello" data-lv="man" data-ls="' + ls + '"></i>' + h(b.nome) + '<i class="bs-dir">▲</i></b>' +
     '<span class="bs-tags">' + (b.modo === 'reale' ? '<span class="bs-tag bs-re">REALE</span>' : '<span class="bs-tag">SIM</span>') + '<span class="bs-tag bs-man">MAN</span></span>' +
     '<span class="bs-stato">' + stato + '</span>' + (att ? '<span class="bs-attivo">' + att + '</span>' : '') +
-    '<span class="bs-tkl">oggi <span class="' + UI.k(oggi) + '">' + UI.n(oggi) + '</span> · totale <span class="' + UI.k(tot) + '">' + UI.n(tot) + '</span> USD · Op <b>' + b.nOp + '</b></span>' +
-    '<span class="bs-s">posizioni ' + b.posizioni.length + ' · attività ' + (ultimaAttivita(b) ? UI.fa(now - ultimaAttivita(b)) : 'mai') + '</span></div>' +
+    '<span class="bs-tkl">oggi <span class="' + UI.k(oggi) + '">' + UI.n(oggi) + '</span> · totale <span class="' + UI.k(tot) + '">' + UI.n(tot) + '</span> USD · Op <b>' + b.nOp + '</b>' + window.tkHtml({sims: simsDi(b)}) + '</span>' +
+    '<span class="bs-s">posizioni ' + b.posizioni.length + ' · ' + (b.acceso && BS.app.S.ultimoGiro ? 'controllo ' + UI.fa(now - BS.app.S.ultimoGiro) : 'attività ' + (ultimaAttivita(b) ? UI.fa(now - ultimaAttivita(b)) : 'mai')) + '</span></div>' +
     rigaRadar(b) + (b.modo === 'reale' && !BS.motore.strategiaConfermata(BS.app.S, b) ? '<div class="bs-gialla"><span>⚠ strategia non confermata</span>' + UI.qm('La strategia di questo bot non è CONFERMATA dal Lab su ' + b.tf + '. È solo un promemoria: non blocca niente.') + '</div>' : '') +
     (b.modo === 'reale' && !BS.app.wallet ? '<div class="bs-gialla" style="color:var(--badv);border-color:#5a1d22"><span>🔐 wallet bloccato: il bot NON può comprare né vendere · sbloccalo nella pagina REALE</span></div>' : '') + tabellaLive(b) +
     '<div class="bs-pl"><span class="bs-pp">' + h(BS.strategie.ELENCO[b.strategia].nome) + '</span><span class="bs-pp">⏱ ' + b.tf + '</span><span class="bs-pp">⚖️ ' + h(LIVN(b.soldi.livello)) + '</span>' +
     '<span class="bs-pp">' + (b.ordine.tipo === 'limite' ? '🎯 Limite' : '🛒 Mercato') + '</span><span class="bs-pp">💰 ' + u.usd(b.soldi.budget).replace(',00', '') + '</span></div>' +
     '<div class="bs-riga"><button class="bs-q bs-pw' + (b.acceso ? ' bs-off' : '') + '" data-az="accendi" data-bot="' + b.id + '">' + (b.acceso ? '⏹ Spegni' : '▶ Accendi') + '</button>' +
     '<button class="bs-q" data-az="vendiTutto" data-bot="' + b.id + '"' + (b.posizioni.length || b.ordini.length ? '' : ' disabled') + '>🧹 Vendi e annulla</button></div>' +
-    '<button class="bs-q bs-larga" data-az="sez" data-id="det' + b.id + '" style="margin-top:6px">' + (ap ? '▲ Chiudi' : '▼ Dettagli') + '</button>' +
+    '<div class="bs-riga" style="margin-top:6px"><button class="bs-q" style="flex:0 0 auto" data-az="logBot" data-bot="' + b.id + '">⬇️ Log</button><button class="bs-q" data-az="dettagliBot" data-bot="' + b.id + '">' + (ap ? '▲ Chiudi' : '▼ Dettagli') + '</button></div>' +
     (ap ? dettagli(b) : '') + '</div>';
 }
 
@@ -126,15 +188,44 @@ function hud(B, reale) {
 }
 UI.pagine.bot = function () {
   const S = BS.app.S, B = S.bots, BR = B.filter(b => b.modo === 'reale');
-  let x = (BR.length ? hud(BR, true) : '') + hud(B.filter(b => b.modo !== 'reale'), false) +
+  let x = barra() + '<div id="frTot">' + (BR.length ? hud(BR, true) : '') + hud(B.filter(b => b.modo !== 'reale'), false) + '</div>' +
     '<div class="bs-riga" style="justify-content:flex-start"><button class="bs-hb" style="flex:none" data-az="nuovoBot">＋ CREA BOT</button>' + UI.qm('Crea un bot spento con impostazioni pronte: controllale in Dettagli → Impostazioni e accendilo. Per partire guidati: Impostazioni → Avanzate → procedura guidata.') + '<span></span></div>';
-  x += B.length ? B.map(card).join('') : '<div class="bs-b bs-vuoto">Nessun bot.<br><button class="bs-hb" style="margin-top:8px" data-az="guida">🧭 PROCEDURA GUIDATA</button></div>';
+  x += B.length ? ordina(B).map(card).join('') : '<div class="bs-b bs-vuoto">Nessun bot.<br><button class="bs-hb" style="margin-top:8px" data-az="guida">🧭 PROCEDURA GUIDATA</button></div>';
   x += UI.radarSezione ? UI.radarSezione() : '';
   return x;
 };
 
+// ---------- barra in cima come l'originale: tema · ⇅ ORDINA · MINIMALISTA ----------
+const NMO = {acc: 'PREDEFINITO · ACCESI', pl: 'PROFITTO / PERDITA', pos: 'POSIZIONI', op: 'OPERAZIONI', ora: 'ORA CREAZIONE', nome: 'NOME'};
+const leggiLS = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') || d; } catch (e) { return d; } };
+UI.V.ord = leggiLS('aitol_ord', {k: 'acc', d: 1}); UI.V.mini = leggiLS('aitol_mini', false); UI.V.miniAperti = {};
+document.body.classList.toggle('mini', !!UI.V.mini);
+function ordina(B) {
+  const {k, d} = UI.V.ord, V = {acc: b => b.acceso ? 1 : 0, pl: totale, pos: b => b.posizioni.length, op: b => b.nOp, ora: b => b.creato || 0};
+  return B.slice().sort((x, y) => { let r = k === 'nome' ? String(x.nome).localeCompare(String(y.nome), 'it', {numeric: true}) * d : (V[k](y) - V[k](x)) * d; if (!r && k === 'acc') r = (y.creato || 0) - (x.creato || 0); return r || String(x.nome).localeCompare(String(y.nome), 'it', {numeric: true}); });
+}
+function barra() {
+  const O = UI.V.ord, def = O.k === 'acc' && O.d === 1;
+  return '<div id="minibar"><span id="aspSelPh"></span><span style="position:relative"><button class="ordb' + (def ? '' : ' on') + '" data-az="ordMenu">⇅ ' + (def ? 'ORDINA' : NMO[O.k].split(' ')[0] + (O.d === 1 ? ' ▼' : ' ▲')) + '</button>' +
+    '<div class="ordm"' + (UI.V.ordAperto ? '' : ' hidden') + '>' + Object.keys(NMO).map(k => '<button class="oi' + (O.k === k ? ' on' : '') + '" data-az="ordSet" data-v="' + k + '"><i class="dot"></i><span>' + NMO[k] + '</span><b>' + (O.k === k ? (O.d === 1 ? '▼' : '▲') : '') + '</b></button>').join('') + '</div></span>' +
+    '<button class="lsw' + (UI.V.mini ? ' on' : '') + '" data-az="miniSw"><span class="ll"><span>MINIMALISTA</span></span><span class="ltg"><b></b></span></button>' + UI.qm('MINIMALISTA acceso: i bot mostrano solo nome, stato e risultato. Tocca un bot per aprirlo. ⇅ ORDINA cambia l\'ordine dei bot (tocca di nuovo lo stesso criterio per invertire). Il menu a sinistra sceglie il tema: si regola in Impostazioni → 🎨 Aspetto.') + '</div>';
+}
+
 // ---------- azioni ----------
 Object.assign(UI.azioni, {
+  ordMenu: () => { UI.V.ordAperto = !UI.V.ordAperto; UI.render(); },
+  ordSet: el => { const k = el.dataset.v, O = UI.V.ord; UI.V.ord = O.k === k ? {k, d: -O.d} : {k, d: 1}; UI.V.ordAperto = false; try { localStorage.setItem('aitol_ord', JSON.stringify(UI.V.ord)); } catch (e) {} UI.render(); },
+  miniSw: () => { UI.V.mini = !UI.V.mini; UI.V.miniAperti = {}; try { localStorage.setItem('aitol_mini', JSON.stringify(UI.V.mini)); } catch (e) {} document.body.classList.toggle('mini', UI.V.mini); if (UI.V.mini) Object.keys(UI.V.aperte).forEach(k => { UI.V.aperte[k] = false; }); UI.render(); },
+  dettagliBot: el => { const id = 'det' + el.dataset.bot; UI.V.aperte[id] = !UI.aperta(id, false); if (!UI.V.aperte[id]) UI.V.miniAperti[el.dataset.bot] = false; UI.salvaUI(); UI.render(); },
+  logBot: el => { const b = trovaBot(el.dataset.bot), L = BS.app.S.log.filter(l => l.bot === b.id).map(l => u.dataOra(l.t) + '  ' + l.testo).join('\n');
+    UI.scarica('aitol-log-' + b.nome.replace(/[^\w-]+/g, '_') + '.txt', L || 'nessuna riga', 'text/plain'); },
+  azzeraBot: async el => {
+    const b = trovaBot(el.dataset.bot), A = BS.app;
+    if (b.posizioni.length || b.inCorso.length || b.ordini.length) { UI.avvisa('Prima chiudi posizioni e ordini di ' + b.nome); return; }
+    if (!await UI.chiedi({titolo: 'Azzera ' + b.nome + '?', testo: 'Risultati e contatori ripartono da zero con le stesse impostazioni e strategia. Il log resta.', ok: 'AZZERA'})) return;
+    Object.assign(b, {pnl: 0, nOp: 0, vinte: 0, pnlGiorno: 0, cool: {}, ultimaCandela: {}}); A.S.diario = (A.S.diario || []).filter(x => x.b !== b.id);
+    A.ctx.log(b, '🔄 ' + b.nome + ' azzerato: riparte da zero', 'info'); A.salva(); UI.render();
+  },
   accendi: el => {
     const b = trovaBot(el.dataset.bot), A = BS.app;
     if (!b.acceso) { const e = BS.config.controllaBot(b); if (e.length) { UI.avvisa('Non posso accendere: ' + e[0]); return; } b.acceso = true; b.accesoDa = A.ctx.ora(); A.ctx.log(b, '▶️ bot acceso (' + BS.strategie.ELENCO[b.strategia].nome + ' · ' + b.tf + ')', 'info'); A.salva(); UI.render(); A.giroOra(); return; }
@@ -177,25 +268,25 @@ Object.assign(UI.azioni, {
     if (!await UI.chiedi({titolo: 'Eliminare ' + b.nome + '?', testo: 'Il bot e le sue impostazioni spariscono. Il registro resta.', ok: 'ELIMINA', rosso: true})) return;
     A.S.bots = A.S.bots.filter(x => x !== b); A.ctx.log(null, '🗑 eliminato ' + b.nome, 'info'); A.salva(); UI.render();
   },
-  livello: el => { const b = trovaBot(el.dataset.bot), prova = u.copia(b); BS.config.applicaLivello(prova, el.dataset.v); const e = BS.config.controllaBot(prova); if (e.length) { UI.avvisa(e[0]); return; } BS.config.applicaLivello(b, el.dataset.v); BS.app.salva(); UI.render(); },
+  livello: el => { const b = trovaBot(el.dataset.bot), prova = u.copia(b); BS.config.applicaLivello(prova, el.dataset.v); const e = BS.config.controllaBot(prova); if (e.length) { UI.avvisa(e[0]); return; } BS.config.applicaLivello(b, el.dataset.v); BS.app.salva(); UI.botCambiato(b); UI.render(); },
   universo: async el => {
     const b = trovaBot(el.dataset.bot), k = el.dataset.v, A = BS.app; b.universo.tipo = k; b.universo.aggiornato = 0;
     if (k === 'meme') { b.universo.lista = []; UI.render(); UI.avvisa('Cerco le meme affermate su Jupiter…', true); try { b.universo.lista = await BS.universi.meme(A.deps.tok); } catch (e) { UI.avvisa('Jupiter non raggiungibile: ' + e.message); } }
     else if (k === 'auto' || k === 'nate') b.universo.lista = b.universo.lista.filter(x => b.posizioni.some(p => p.sym === x.sym));
     else if (k !== 'mia') b.universo.lista = u.copia(BS.UNIVERSI[k].lista);
-    A.salva(); UI.render(); if (k === 'auto' || k === 'nate') A.giroOra();
+    A.salva(); UI.botCambiato(b); UI.render(); if (k === 'auto' || k === 'nate') A.giroOra();
   },
-  togliCrypto: el => { const b = trovaBot(el.dataset.bot); b.universo.lista = b.universo.lista.filter(x => x.sym !== el.dataset.sym); b.universo.tipo = 'mia'; BS.app.salva(); UI.render(); },
+  togliCrypto: el => { const b = trovaBot(el.dataset.bot); b.universo.lista = b.universo.lista.filter(x => x.sym !== el.dataset.sym); b.universo.tipo = 'mia'; BS.app.salva(); UI.botCambiato(b); UI.render(); },
   aggiungiDex: el => {
     const b = trovaBot(el.dataset.bot), mint = el.dataset.mint, t = (UI.V.risDex || []).find(x => x.mint === mint); if (!t || !u.MINT_RE.test(mint)) return;
     const v = BS.universi.voce(t), gia = b.universo.lista.find(x => x.sym === v.sym || x.mint === mint);
     if (gia) { UI.avvisa(gia.nome + ' è già nella lista (stesso indirizzo)'); return; }
-    b.universo.lista.push(v); b.universo.tipo = 'mia'; BS.app.ctx.log(b, '＋ ' + v.nome + ' aggiunta tramite indirizzo ' + u.corto(mint) + (t.verificato ? ' (verificata)' : ' (NON verificata)'), 'info'); BS.app.salva(); UI.render();
+    b.universo.lista.push(v); b.universo.tipo = 'mia'; BS.app.ctx.log(b, '＋ ' + v.nome + ' aggiunta tramite indirizzo ' + u.corto(mint) + (t.verificato ? ' (verificata)' : ' (NON verificata)'), 'info'); BS.app.salva(); UI.botCambiato(b); UI.render();
   },
   aggiungiCrypto: el => {
     const b = trovaBot(el.dataset.bot), sym = el.dataset.sym; if (!/^[A-Z0-9]{2,12}USDT$/.test(sym)) return;
     if (!b.universo.lista.some(x => x.sym === sym)) { const noto = Object.values(BS.UNIVERSI).flatMap(x => x.lista).find(x => x.sym === sym); b.universo.lista.push(noto ? u.copia(noto) : {sym, nome: u.nome(sym), mint: null}); }
-    b.universo.tipo = 'mia'; BS.app.salva(); UI.render();
+    b.universo.tipo = 'mia'; BS.app.salva(); UI.botCambiato(b); UI.render();
   },
   cerca: async el => {
     const box = document.getElementById('sugg' + el.dataset.cerca), raw = el.value.trim(), q = raw.toUpperCase().replace(/[^A-Z0-9]/g, ''), mint = u.MINT_RE.test(raw);

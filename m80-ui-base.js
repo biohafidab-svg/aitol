@@ -85,7 +85,7 @@ UI.scrivi = function (bind, v) {
     const b = A.S.bots.find(x => String(x.id) === resto[0]); if (!b) return false;
     const prova = u.copia(b); metti(prova, resto[1], v);
     const e = BS.config.controllaBot(prova); if (e.length) { UI.avvisa('Non salvato: ' + e[0]); return false; }
-    metti(b, resto[1], v); A.salva(); return true;
+    metti(b, resto[1], v); A.salva(); UI.botCambiato(b); return true;
   }
   return false;
 };
@@ -93,9 +93,13 @@ UI.scrivi = function (bind, v) {
 // ---------- disegno ----------
 UI.pagine = {};
 UI.dopo = [];   // funzioni da chiamare dopo ogni disegno (grafici SVG)
+// conferma visibile: ogni modifica a un bot è salvata subito; il motore la usa dal giro successivo e lo scrive nel log
+UI.V.salvatoT = {};
+UI.botCambiato = function (b) { b.impVer = (b.impVer || 0) + 1; UI.V.salvatoT[b.id] = Date.now(); BS.app.salva(); UI.avvisa('✓ salvato' + (b.acceso ? ' · in uso dal prossimo giro' : ''), true); };
 UI.render = function () {
   const A = BS.app; if (!A) return;
   const app = document.getElementById('app'), y = window.scrollY;
+  app.classList.add('ar'); app.dataset.ar = UI.V.pag || 'bot';
   app.innerHTML = (UI.pagine[UI.V.pag] || UI.pagine.bot)();
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.v === UI.V.pag));
   UI.statoTop(); window.scrollTo(0, y);
@@ -104,6 +108,11 @@ UI.render = function () {
 UI.statoTop = function () {
   const A = BS.app, S = A.S, el = document.getElementById('statoTop'), dot = document.getElementById('dotBot'); if (!el) return;
   const accesi = S.bots.filter(b => b.acceso).length, err = A.ctx.erroriRete().length, m = S.mercato;
+  const lt = document.getElementById('ledTop'), vt = document.getElementById('verTop');   // LED del titolo: pulsa quando il bot lavora
+  if (lt) lt.className = 'bs-hl ' + (!accesi ? 'off' : err ? 'h2' : '');
+  if (vt && !vt.textContent) vt.textContent = 'v' + BS.VERSIONE;
+  const bell = document.getElementById('bell'), bn = document.getElementById('bellN');
+  if (bell) { bell.classList.toggle('err', err > 0); if (bn) bn.textContent = err || ''; }
   el.innerHTML = (S.ultimoGiro ? 'controllo ' + u.ora(S.ultimoGiro) : '') +
     (u.num(m.btc24h) ? '<br>₿ <span class="' + (m.pausa ? 'yel' : m.btc24h >= 0 ? 'up' : 'dn') + '">' + u.pct(m.btc24h) + '</span> 24h' + (m.pausa ? ' · PAUSA' : '') : '');
   if (dot) dot.className = 'bs-dot' + (err ? ' err' : accesi ? ' run' : '');
@@ -120,6 +129,11 @@ UI.azioni = {
   pagina: el => { UI.V.pag = el.dataset.v; UI.salvaUI(); UI.render(); window.scrollTo(0, 0); },
   sez: el => { const id = el.dataset.id, s = el.parentElement; UI.V.aperte[id] = !s.classList.contains('bs-aperta'); UI.salvaUI(); UI.render(); },
   aiuto: el => UI.info('Spiegazione', el.dataset.testo),
+  campanella: () => {   // stato attuale di ogni fonte: non una lista di messaggi ripetuti
+    const R = BS.app.ctx.statoRete(), K = Object.keys(R).sort((a, b) => (R[a].ok === false ? 0 : 1) - (R[b].ok === false ? 0 : 1)), f = t => t ? u.ora(t) : '—';
+    UI.info('🔔 Stato delle fonti', K.length ? K.map(k => { const r = R[k]; return (r.ok === false ? '🔴 ' : '🟢 ') + k + (r.ok === false ? '\n   ' + r.msg + '\n   da ' + f(r.da) + ' · ultimo successo ' + f(r.tOk) : '\n   ok · ultimo successo ' + f(r.tOk)); }).join('\n\n') +
+      '\n\nSe una fonte resta rossa: Binance → il bot riprova da solo (se ti blocca per troppe richieste lo dice qui); GeckoTerminal → solo le crypto solo-Solana restano senza grafico; Jupiter → niente prezzi DEX, elenchi e acquisti in reale.' : 'Nessuna fonte ancora interrogata.');
+  },
   ck: el => { if (UI.scrivi(el.dataset.bind, !el.classList.contains('on'))) UI.render(); },
   seg: el => { const raw = el.dataset.v, v = /^-?\d+(\.\d+)?$/.test(raw) ? Number(raw) : raw; if (UI.scrivi(el.dataset.bind, v)) UI.render(); }
 };

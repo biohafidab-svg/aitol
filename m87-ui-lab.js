@@ -45,7 +45,7 @@ UI.labSezione = function () {
     return x;
   };
   return UI.hh('🧪 LAB', 'Prova ogni strategia su ogni crypto e timeframe con le stesse regole del bot e costi inclusi. Il passato si divide per TEMPO: STUDIO (primo 70%) e VERIFICA (ultimo 30%). CANDIDATA = guadagno nello studio e verifica significativa anche dopo la correzione per il numero di prove. CONFERMATA = candidata che poi, DAL VIVO in simulazione, fa almeno 15 operazioni ancora significative. «fortuna» = probabilità che un risultato così esca per caso tra tutte le prove fatte. Limite: le crypto sparite non ci sono (possibile ottimismo).') +
-    '<div class="bs-b">' + UI.sez('lab', '🧪 Giudizio severo', lab ? (lab.righe.filter(r => r.label === 'confermata').length + ' confermate · ' + lab.righe.filter(r => r.label === 'candidata').length + ' candidate') : 'mai eseguito', corpo) + '</div>';
+    '<div class="bs-b" id="frLab">' + UI.sez('lab', '🧪 Giudizio severo', lab ? (lab.righe.filter(r => r.label === 'confermata').length + ' confermate · ' + lab.righe.filter(r => r.label === 'candidata').length + ' candidate') : 'mai eseguito', corpo) + '</div>';
 };
 
 function anteprima(testo, fonte) {
@@ -85,7 +85,7 @@ Object.assign(UI.azioni, {
     V.prog = {k: 0, m, t: 'scarico le candele…'}; UI.render();
     try {
       await BS.lab.esegui({S: A.S, fonte: A.fonte, strategie: strat, simboli: simb, tfs: V.tfs, ordine: V.ordine === 'auto' ? null : V.ordine, ora: A.ctx.ora,
-        onProg: (k, mm, c) => { V.prog = {k, m: mm, t: (BS.strategie.ELENCO[c.st] || {}).nome + ' · ' + u.nome(c.sym) + ' · ' + c.tf}; if (k % 4 === 0) UI.render(); }});
+        onProg: (k, mm, c) => { V.prog = {k, m: mm, t: (c.scarico ? 'scarico la storia di ' : '') + (c.scarico ? '' : (BS.strategie.ELENCO[c.st] || {}).nome + ' · ') + u.nome(c.sym) + ' · ' + c.tf}; if (c.scarico || k % 4 === 0) UI.render(); }});
       const R = A.S.lab.righe; A.ctx.log(null, '🧪 Lab: ' + R.length + ' prove · ' + R.filter(r => r.label === 'candidata').length + ' candidate · ' + R.filter(r => r.label === 'confermata').length + ' confermate · ' + R.filter(r => r.label === 'debole').length + ' deboli · ' + R.filter(r => r.label === 'scartata').length + ' scartate · ' + R.filter(r => r.label === 'pochi dati').length + ' con pochi dati · soglia t ≥ ' + BS.lab.invPhi(1 - BS.LAB_SOGLIE.alfa / Math.max(1, R.length)).toFixed(2), 'info');
     } catch (e) { UI.avvisa('Lab interrotto: ' + e.message); }
     V.prog = null; A.salva(); UI.render();

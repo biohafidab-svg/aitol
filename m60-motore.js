@@ -61,12 +61,12 @@ async function giro(ctx) {
   const syms = new Set();
   S.bots.forEach(b => { if (b.acceso) b.universo.lista.forEach(x => syms.add(x.sym)); b.posizioni.forEach(p => syms.add(p.sym)); b.ordini.forEach(o => syms.add(o.sym)); });
   let prezzi = {};
-  if (syms.size) { try { prezzi = await ctx.fonte.prezzi(Array.from(syms)); ctx.okRete && ctx.okRete('prezzi'); } catch (e) { ctx.erroreRete && ctx.erroreRete('prezzi', e); } }
+  if (syms.size) { try { prezzi = await ctx.fonte.prezzi(Array.from(syms)); ctx.okRete && ctx.okRete('prezzi (Binance / Jupiter)'); } catch (e) { ctx.erroreRete && ctx.erroreRete('prezzi (Binance / Jupiter)', e); } }
   // pausa se BTC crolla (globale: blocca solo i NUOVI acquisti)
   let pausa = '';
   if (I.pausaBtc.attiva) {
-    try { const v = await ctx.fonte.btc24h(); S.mercato.btc24h = v; S.mercato.btcT = now; if (u.num(v) && v <= -I.pausaBtc.sogliaPct) pausa = '₿ pausa: BTC ' + u.pct(v) + ' in 24h (soglia −' + I.pausaBtc.sogliaPct + '%)'; }
-    catch (e) { ctx.erroreRete && ctx.erroreRete('btc', e); }
+    try { const v = await ctx.fonte.btc24h(); S.mercato.btc24h = v; S.mercato.btcT = now; ctx.okRete && ctx.okRete('Binance · BTC 24h'); if (u.num(v) && v <= -I.pausaBtc.sogliaPct) pausa = '₿ pausa: BTC ' + u.pct(v) + ' in 24h (soglia −' + I.pausaBtc.sogliaPct + '%)'; }
+    catch (e) { ctx.erroreRete && ctx.erroreRete('Binance · BTC 24h', e); }
   }
   if (pausa !== (S.mercato.pausa || '')) { ctx.log(null, pausa ? '⏸ ' + pausa + ' · niente nuovi acquisti, le uscite continuano' : '▶️ pausa BTC finita: acquisti di nuovo consentiti', pausa ? 'avviso' : 'info'); S.mercato.pausa = pausa; }
   for (const bot of S.bots) {
@@ -78,9 +78,14 @@ async function giro(ctx) {
 
 async function giroBot(ctx, bot, prezzi, pausa, assente) {
   const S = ctx.S, now = ctx.ora(), U = bot.uscite, cache = {};
+  if (bot.impUsate !== bot.impVer) {   // impostazioni cambiate dall'utente: da questo giro sono in uso
+    bot.impUsate = bot.impVer;
+    if (bot.acceso && bot.impVer) ctx.log(bot, '⚙️ nuove impostazioni in uso: ' + (BS.strategie.ELENCO[bot.strategia] || {nome: bot.strategia}).nome + ' · ' + bot.tf + ' · ' + bot.universo.lista.length + ' crypto · ' + (bot.ordine.tipo === 'limite' ? 'limite' : 'mercato') + (bot.posizioni.length ? ' · le posizioni già aperte restano con le loro regole' : ''), 'info');
+  }
   const candele = async (sym, tf = bot.tf) => {   // le posizioni usano il LORO timeframe (anche se poi il bot è stato cambiato)
     const k = sym + '|' + tf; if (k in cache) return cache[k];
-    try { cache[k] = await ctx.fonte.candele(sym, tf); ctx.okRete && ctx.okRete('candele'); } catch (e) { cache[k] = null; ctx.erroreRete && ctx.erroreRete('candele', e); }
+    const fonte = String(sym).startsWith('sol:') ? 'GeckoTerminal · candele DEX' : 'Binance · candele';
+    try { cache[k] = await ctx.fonte.candele(sym, tf); ctx.okRete && ctx.okRete(fonte); } catch (e) { cache[k] = null; ctx.erroreRete && ctx.erroreRete(fonte, e); }
     return cache[k];
   };
   const P = BS.strategie.parametri(bot.strategia, S.impostazioni.paramStrategie[bot.strategia]);

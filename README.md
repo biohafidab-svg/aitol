@@ -37,7 +37,7 @@ La pagina pubblicata è `https://<tuo-nome>.github.io/aitol/`.
 | m85-ui-radar | ▌RADAR (solo lettura) |
 | m86-ui-reale | pagina REALE: wallet, deposito, saldi, crypto orfane |
 | m87-ui-lab | aggiungi strategia (JSON) e Lab |
-| m88-ui-aspetto | 🎨 Aspetto: colori, LED, alone, bordi, angoli, testo, animazioni |
+| m89-ui-aspetto-orig | 🎨 Aspetto ORIGINALE di aioiii Lite: temi, LED spia, display crypto, bordo luminoso, tipi di bot, cornici, pagine |
 | m90, m91 | prove con dati, rete e blockchain finti |
 | m99-avvio | avvio |
 
