@@ -47,6 +47,17 @@ function collega() {
   if (UI.applicaAspetto) UI.applicaAspetto();
 }
 // ---- solo APK: servizio in sottofondo e sblocco con il Keystore ----
+// ---- solo APK: aggiornamento con un tocco (versione pubblicata su GitHub) ----
+A.controllaAggiornamento = async manuale => {
+  if (!BS.nativo.presente()) return;
+  try {
+    const [inf, r] = await Promise.all([BS.nativo.info(), BS.nativo.controllaAggiornamento()]), n = BS.nativo.numeroTag(r.tag);
+    UI.V.nativoInfo = inf; UI.V.agg = n > (+inf.codice || 0) && r.url ? {tag: r.tag, url: r.url} : null; UI.V.aggErr = '';
+    if (manuale) UI.avvisa(UI.V.agg ? '⬆ disponibile ' + r.tag : '✓ hai già l\'ultima versione (' + (inf.versione || '') + ')', true);
+  } catch (e) { UI.V.aggErr = e.message; if (manuale) UI.avvisa(e.message); }
+  UI.render();
+};
+setInterval(() => A.controllaAggiornamento(false), 6 * 3600e3);
 A.leggiInfoNativo = async () => { if (!BS.nativo.presente()) return; try { UI.V.nativoInfo = await BS.nativo.info(); UI.aggiorna(); } catch (e) { /* niente */ } };
 A.servizio = async () => {
   if (!BS.nativo.presente()) return;
@@ -91,6 +102,7 @@ if (car.avviso) UI.info('Attenzione', car.avviso);
 (async () => {
   await sbloccoKeystore();
   if (!A.wallet && A.S.bots.some(b => b.modo === 'reale' && (b.posizioni.length || b.inCorso.length))) UI.avvisa('🔐 Hai posizioni REALI: sblocca il wallet (pagina REALE) perché il bot possa venderle');
+  A.controllaAggiornamento(false);
   A.servizio().catch(e => A.ctx.log(null, '⚠️ servizio in sottofondo non avviato: ' + e.message, 'avviso'));
 })();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') A.giroOra(); });

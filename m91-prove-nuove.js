@@ -212,6 +212,11 @@ P.push(
     atteso(!BS.nativo.presente(), 'fuori dall\'APK la parte Android deve risultare assente');
     return casi.length + ' casi corretti';
   }},
+  {nome: 'Aggiornamenti: il numero della versione pubblicata si legge bene e solo nel formato atteso', async fn() {
+    const N = BS.nativo.numeroTag; const c = [[N('v2.2.57'), 57], [N('v2.3.120'), 120], [N('2.2.57'), 0], [N('v2.2.57-beta'), 0], [N(''), 0], [N(null), 0]];
+    c.forEach(([v, a], i) => atteso(v === a, 'caso ' + (i + 1) + ': ' + v + ' invece di ' + a));
+    return c.length + ' casi corretti';
+  }},
   {nome: 'Sblocco dal Keystore: stesso wallet della password; un segreto di un altro wallet viene rifiutato', async fn() {
     if (!cripto()) return 'saltata: crittografia non disponibile';
     const {seg, bl} = await walletProva(), w = await BS.wallet.daSegreto(seg.slice(), bl.pub);

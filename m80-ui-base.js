@@ -100,7 +100,7 @@ UI.render = function () {
   const A = BS.app; if (!A) return;
   const app = document.getElementById('app'), y = window.scrollY;
   app.classList.add('ar'); app.dataset.ar = UI.V.pag || 'bot';
-  app.innerHTML = (UI.pagine[UI.V.pag] || UI.pagine.bot)();
+  app.innerHTML = (UI.V.agg ? '<button class="bs-agg" data-az="aggiorna">⬆ AGGIORNAMENTO ' + h(UI.V.agg.tag) + ' · INSTALLA</button>' : '') + (UI.pagine[UI.V.pag] || UI.pagine.bot)();
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.v === UI.V.pag));
   UI.statoTop(); window.scrollTo(0, y);
   UI.dopo.forEach(f => { try { f(); } catch (e) {} });
@@ -129,6 +129,13 @@ UI.azioni = {
   pagina: el => { UI.V.pag = el.dataset.v; UI.salvaUI(); UI.render(); window.scrollTo(0, 0); },
   sez: el => { const id = el.dataset.id, s = el.parentElement; UI.V.aperte[id] = !s.classList.contains('bs-aperta'); UI.salvaUI(); UI.render(); },
   aiuto: el => UI.info('Spiegazione', el.dataset.testo),
+  aggiorna: async () => {
+    const G = UI.V.agg; if (!G) return;
+    if (!await UI.chiedi({titolo: 'Aggiornare AITOL?', testo: 'Scarico ' + G.tag + ' da GitHub e si apre l\'installazione di Android: tocca «Installa».\n\nBot, impostazioni e wallet restano: Android accetta l\'aggiornamento solo se è firmato con la stessa chiave di AITOL.\n\nSe hai posizioni REALI aperte, durante l\'installazione (pochi secondi) il bot è fermo.', ok: 'AGGIORNA'})) return;
+    UI.avvisa('⬇ scarico ' + G.tag + '…', true);
+    try { await BS.nativo.installaAggiornamento(G.url); } catch (e) { UI.avvisa(e.message); }
+  },
+  controllaAgg: () => BS.app.controllaAggiornamento(true),
   campanella: () => {   // stato attuale di ogni fonte: non una lista di messaggi ripetuti
     const R = BS.app.ctx.statoRete(), K = Object.keys(R).sort((a, b) => (R[a].ok === false ? 0 : 1) - (R[b].ok === false ? 0 : 1)), f = t => t ? u.ora(t) : '—';
     UI.info('🔔 Stato delle fonti', K.length ? K.map(k => { const r = R[k]; return (r.ok === false ? '🔴 ' : '🟢 ') + k + (r.ok === false ? '\n   ' + r.msg + '\n   da ' + f(r.da) + ' · ultimo successo ' + f(r.tOk) : '\n   ok · ultimo successo ' + f(r.tOk)); }).join('\n\n') +

@@ -33,7 +33,8 @@ UI.pagine.impostazioni = function () {
       '<div class="bs-riga"><button class="bs-q" data-az="batteria">' + (N && N.batteriaLibera ? '✓ batteria senza limiti' : '🔋 BATTERIA SENZA LIMITI') + '</button><button class="bs-q" data-az="permNotifiche">' + (N && N.notifiche ? '✓ notifiche permesse' : '🔔 PERMETTI NOTIFICHE') + '</button></div>' +
       UI.et('NOTIFICHE', 'Acquisti, vendite, esiti in verifica, errori e depositi. Mai Telegram: solo notifiche del telefono.') + UI.seg('imp:telefono.notifiche', T.notifiche, [['off', 'spente'], ['reale', 'solo reale'], ['tutte', 'anche simulazione']])
     : '<div class="mut" style="font-size:11px">Nel browser il bot lavora solo con la pagina aperta. Il lavoro in sottofondo e le notifiche ci sono nell\'app Android (APK).</div>') +
-    UI.ck('tieni lo schermo acceso mentre l\'app è aperta', 'v:schermo', !!wakeLock, 'Utile se guardi il bot lavorare.', 'schermo');
+    UI.ck('tieni lo schermo acceso mentre l\'app è aperta', 'v:schermo', !!wakeLock, 'Utile se guardi il bot lavorare.', 'schermo') +
+    (app ? '<div class="bs-riga" style="margin-top:6px"><span class="mut" style="font-size:11px;flex:1">versione ' + h((N && N.versione) || BS.VERSIONE) + (UI.V.aggErr ? ' · ' + h(UI.V.aggErr) : '') + '</span><button class="bs-q" style="flex:none" data-az="controllaAgg">↻ CONTROLLA AGGIORNAMENTI</button></div>' : '');
   const proveRis = V.proveRis ? '<div style="margin-top:6px">' + (V.proveRis.carico ? '<div class="bs-vuoto">eseguo le prove…</div>' :
     '<div class="' + (V.proveRis.ko ? 'bs-gialla' : 'bs-blu') + '">' + (V.proveRis.ko ? '✗ ' + V.proveRis.ko + ' prove NON superate' : '✓ tutte le ' + V.proveRis.righe.length + ' prove superate') + '</div>' +
     V.proveRis.righe.map(r => '<div class="bs-prova"><span class="' + (r.ok ? 'up' : 'dn') + '">' + (r.ok ? '✓' : '✗') + '</span> ' + h(r.nome) + '<div class="d">' + h(r.dettaglio) + '</div></div>').join('')) + '</div>' : '';

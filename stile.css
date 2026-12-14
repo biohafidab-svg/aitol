@@ -318,3 +318,5 @@ body.mini .bs-card:not(.o){cursor:pointer}
 .bs-fonte{padding:6px 0;border-bottom:1px solid var(--line2);font-size:12px}
 .bs-fonte .mut{font-size:10.5px}
 #aspwrap input[type=range]{accent-color:var(--ok);background:transparent!important;border:0!important}
+
+.bs-agg{display:block;width:100%;margin:0 0 10px;padding:10px;font:700 12px var(--font);letter-spacing:1.5px;color:var(--bg);background:var(--ok);border:0;border-radius:6px;box-shadow:0 0 14px rgba(var(--okrgb),calc(.6*var(--glow)));cursor:pointer;animation:bsPuls 2.4s ease-in-out infinite}

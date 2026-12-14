@@ -30,6 +30,10 @@ BS.nativo = {
   condividiFile: (nome, testo) => chiama('condividiFile', {nome, testo}),
   ksSalva: (seg, pub) => chiama('ksSalva', {dati: BS.u.b64enc(seg), pub}),
   ksLeggi: async () => { const r = await chiama('ksLeggi'); return r && r.dati ? {seg: BS.u.b64dec(r.dati), pub: r.pub} : null; },
-  ksCancella: () => chiama('ksCancella')
+  ksCancella: () => chiama('ksCancella'),
+  controllaAggiornamento: () => chiama('controllaAggiornamento'),
+  installaAggiornamento: url => chiama('installaAggiornamento', {url}),
+  // numero di build dal nome della versione pubblicata: «v2.2.57» → 57 (è il versionCode dell'APK)
+  numeroTag: tag => { const m = /^v\d+\.\d+\.(\d+)$/.exec(String(tag || '')); return m ? +m[1] : 0; }
 };
 })(globalThis.BS = globalThis.BS || {});

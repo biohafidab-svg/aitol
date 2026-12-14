@@ -16,7 +16,7 @@ for (const f of ['MainActivity.java', 'AitolNativo.java', 'ServizioBot.java']) f
 const man = path.join(AND, 'app/src/main/AndroidManifest.xml');
 let m = leggi(man);
 const permessi = ['android.permission.FOREGROUND_SERVICE', 'android.permission.FOREGROUND_SERVICE_SPECIAL_USE', 'android.permission.WAKE_LOCK',
-  'android.permission.POST_NOTIFICATIONS', 'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS'];
+  'android.permission.POST_NOTIFICATIONS', 'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', 'android.permission.REQUEST_INSTALL_PACKAGES', 'android.permission.INTERNET'];
 const nuovi = permessi.filter(p => !m.includes('"' + p + '"')).map(p => '    <uses-permission android:name="' + p + '" />').join('\n');
 if (!m.includes('</manifest>')) ferma('manifest non riconosciuto');
 m = m.replace('</manifest>', nuovi + '\n</manifest>');

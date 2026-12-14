@@ -28,6 +28,11 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -65,6 +70,11 @@ public class AitolNativo extends Plugin {
         r.put("batteriaLibera", pm != null && pm.isIgnoringBatteryOptimizations(ctx().getPackageName()));
         r.put("notifiche", Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(ctx(), Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED);
         r.put("keystore", ctx().getSharedPreferences(PREF, Context.MODE_PRIVATE).contains("w"));
+        try {
+            android.content.pm.PackageInfo pi = ctx().getPackageManager().getPackageInfo(ctx().getPackageName(), 0);
+            r.put("versione", pi.versionName);
+            r.put("codice", Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode);
+        } catch (Exception ignored) { }
         call.resolve(r);
     }
 
@@ -177,6 +187,87 @@ public class AitolNativo extends Plugin {
         } catch (Exception e) {
             call.reject("condivisione non riuscita: " + e.getMessage());
         }
+    }
+
+    // ---------- aggiornamenti dall'app: ultima versione pubblicata su GitHub (Releases) ----------
+    private static final String REPO = "biohafidab-svg/aitol";
+
+    @PluginMethod
+    public void controllaAggiornamento(PluginCall call) {
+        new Thread(() -> {
+            HttpURLConnection c = null;
+            try {
+                c = (HttpURLConnection) new URL("https://api.github.com/repos/" + REPO + "/releases/latest").openConnection();
+                c.setConnectTimeout(15000); c.setReadTimeout(15000);
+                c.setRequestProperty("Accept", "application/vnd.github+json");
+                int st = c.getResponseCode();
+                if (st == 404) { call.reject("aggiornamenti non raggiungibili: il repository è privato o non ha ancora versioni pubblicate"); return; }
+                if (st != 200) { call.reject("GitHub ha risposto " + st); return; }
+                InputStream in = c.getInputStream();
+                java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192]; int n;
+                while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+                JSONObject j = new JSONObject(b.toString("UTF-8"));
+                JSONArray as = j.optJSONArray("assets");
+                String url = null;
+                if (as != null) for (int i = 0; i < as.length(); i++) {
+                    JSONObject a = as.getJSONObject(i);
+                    if ("AITOL.apk".equals(a.optString("name"))) url = a.optString("browser_download_url");
+                }
+                JSObject r = new JSObject();
+                r.put("tag", j.optString("tag_name"));
+                r.put("note", j.optString("name"));
+                r.put("url", url);
+                call.resolve(r);
+            } catch (Exception e) {
+                call.reject("controllo non riuscito: " + e.getMessage());
+            } finally { if (c != null) c.disconnect(); }
+        }).start();
+    }
+
+    // scarica l'APK e apre l'installazione di Android (serve il tuo tocco su «Installa»).
+    // Android accetta l'aggiornamento SOLO se è firmato con la stessa chiave dell'app installata.
+    @PluginMethod
+    public void installaAggiornamento(PluginCall call) {
+        String url = call.getString("url", "");
+        if (!url.startsWith("https://github.com/" + REPO + "/releases/download/")) { call.reject("indirizzo dell'aggiornamento non valido"); return; }
+        if (Build.VERSION.SDK_INT >= 26 && !ctx().getPackageManager().canRequestPackageInstalls()) {
+            Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx().getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx().startActivity(i);
+            call.reject("permetti ad AITOL di installare app, poi tocca di nuovo AGGIORNA");
+            return;
+        }
+        new Thread(() -> {
+            HttpURLConnection c = null;
+            try {
+                File d = new File(ctx().getCacheDir(), "condivisi");
+                if (!d.exists()) d.mkdirs();
+                File f = new File(d, "AITOL-aggiornamento.apk");
+                String u = url;
+                for (int k = 0; k < 5; k++) {   // GitHub rimanda a un altro indirizzo per lo scaricamento
+                    c = (HttpURLConnection) new URL(u).openConnection();
+                    c.setInstanceFollowRedirects(false); c.setConnectTimeout(20000); c.setReadTimeout(60000);
+                    int st = c.getResponseCode();
+                    if (st >= 300 && st < 400) { u = c.getHeaderField("Location"); c.disconnect(); c = null; if (u == null || !u.startsWith("https://")) throw new Exception("rimando non valido"); continue; }
+                    if (st != 200) throw new Exception("GitHub ha risposto " + st);
+                    break;
+                }
+                if (c == null) throw new Exception("troppi rimandi");
+                try (InputStream in = c.getInputStream(); FileOutputStream os = new FileOutputStream(f)) {
+                    byte[] buf = new byte[65536]; int n;
+                    while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                }
+                Uri uri = FileProvider.getUriForFile(ctx(), ctx().getPackageName() + ".fileprovider", f);
+                Intent i = new Intent(Intent.ACTION_VIEW);
+                i.setDataAndType(uri, "application/vnd.android.package-archive");
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx().startActivity(i);
+                call.resolve();
+            } catch (Exception e) {
+                call.reject("aggiornamento non scaricato: " + e.getMessage());
+            } finally { if (c != null) c.disconnect(); }
+        }).start();
     }
 
     // ---------- Keystore: il segreto del wallet cifrato con una chiave che non esce dal telefono ----------
