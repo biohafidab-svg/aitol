@@ -1,0 +1,35 @@
+/* m55-nativo.js — ponte verso la parte Android (solo nell'APK; nel browser tutto resta com'era).
+   Servizio in sottofondo, notifiche del telefono, backup in Download o condiviso, Keystore per lo sblocco automatico del wallet. */
+(function (BS) {
+'use strict';
+const cap = () => globalThis.Capacitor;
+const presente = () => { const c = cap(); return !!(c && typeof c.isNativePlatform === 'function' && c.isNativePlatform()); };
+async function chiama(metodo, opz) {
+  const c = cap(); if (!presente()) throw new Error('solo nell\'app Android');
+  if (typeof c.nativePromise === 'function') return c.nativePromise('AitolNativo', metodo, opz || {});
+  const p = c.Plugins && c.Plugins.AitolNativo; if (p && typeof p[metodo] === 'function') return p[metodo](opz || {});
+  throw new Error('parte Android non raggiungibile');
+}
+// quali righe del log diventano notifiche. modo: 'off' | 'reale' (solo bot in reale + avvisi generali) | 'tutte'
+function daNotificare(testo, tipo, bot, modo) {
+  if (modo === 'off') return false;
+  if (bot && bot.modo !== 'reale' && modo !== 'tutte') return false;
+  if (tipo === 'compra' || tipo === 'vinta' || tipo === 'persa') return true;
+  return tipo === 'avviso' && /^(⏳|⚠️|❌|📥|🔴|🛑|⛔|🔐)/u.test(String(testo || ''));
+}
+BS.nativo = {
+  presente, chiama, daNotificare,
+  info: () => chiama('info'),
+  avviaServizio: sec => chiama('avviaServizio', {periodoSec: sec}),
+  fermaServizio: () => chiama('fermaServizio'),
+  aggiornaServizio: (testo, sec) => chiama('aggiornaServizio', sec ? {testo, periodoSec: sec} : {testo}),
+  batteria: () => chiama('batteria'),
+  permessoNotifiche: () => chiama('permessoNotifiche'),
+  notifica: (titolo, testo) => chiama('notifica', {titolo, testo}),
+  salvaFile: (nome, testo) => chiama('salvaFile', {nome, testo}),
+  condividiFile: (nome, testo) => chiama('condividiFile', {nome, testo}),
+  ksSalva: (seg, pub) => chiama('ksSalva', {dati: BS.u.b64enc(seg), pub}),
+  ksLeggi: async () => { const r = await chiama('ksLeggi'); return r && r.dati ? {seg: BS.u.b64dec(r.dati), pub: r.pub} : null; },
+  ksCancella: () => chiama('ksCancella')
+};
+})(globalThis.BS = globalThis.BS || {});

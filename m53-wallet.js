@@ -51,10 +51,17 @@ async function sblocca(bloc, password) {
   if (pubkey !== bloc.pub) throw new Error('wallet incoerente');
   return Object.freeze({pubkey, corto: u.corto(pubkey), firma: async msg => new Uint8Array(await sub().sign({name: 'Ed25519'}, chiave, msg)), toJSON: () => ({pubkey: u.corto(pubkey)})});
 }
+// sblocco dal Keystore di Android (APK): stesso oggetto di sblocca(), il segreto viene azzerato subito
+async function daSegreto(seg, pubAtteso) {
+  if (!(seg && seg.length === 64)) throw new Error('segreto del Keystore non valido');
+  const {pub, chiave} = await daSeme(seg.slice(0, 32), false), pubkey = u.b58enc(pub); seg.fill(0);
+  if (pubkey !== pubAtteso) throw new Error('il Keystore contiene un altro wallet');
+  return Object.freeze({pubkey, corto: u.corto(pubkey), firma: async msg => new Uint8Array(await sub().sign({name: 'Ed25519'}, chiave, msg)), toJSON: () => ({pubkey: u.corto(pubkey)})});
+}
 // mostra la chiave per il backup (solo su richiesta, con la password)
 async function chiaveBackup(bloc, password) { const s = await decifra(bloc, password), t = u.b58enc(s); s.fill(0); return t; }
 const salvato = st => { try { return JSON.parse(st.getItem(CH) || 'null'); } catch (e) { return null; } };
 const salva = (st, bloc) => st.setItem(CH, JSON.stringify(bloc));
 const cancella = st => st.setItem(CH, '');
-BS.wallet = {crea, leggi, cifra, decifra, sblocca, chiaveBackup, salvato, salva, cancella};
+BS.wallet = {crea, leggi, cifra, decifra, sblocca, daSegreto, chiaveBackup, salvato, salva, cancella};
 })(globalThis.BS = globalThis.BS || {});

@@ -5,7 +5,13 @@
 const u = BS.u, h = u.esc, UI = BS.ui;
 let wakeLock = null;
 
+// nell'APK: salva in Download/AITOL (e se non riesce apre «Condividi»); nel browser: scaricamento normale
 function scarica(nome, testo, tipo) {
+  nome = nome.replace(/^bot-semplice-/, 'aitol-');
+  if (BS.nativo && BS.nativo.presente()) {
+    BS.nativo.salvaFile(nome, testo).then(r => UI.avvisa('💾 salvato in ' + r.dove, true), () => BS.nativo.condividiFile(nome, testo).catch(e => UI.avvisa(e.message)));
+    return;
+  }
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([testo], {type: tipo || 'application/json'})); a.download = nome;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
@@ -22,7 +28,12 @@ UI.pagine.impostazioni = function () {
     UI.campo('priority fee $', 'imp:costi.prioUsd', I.costi.prioUsd, {tipo: 'num', aiuto: 'Costo fisso di rete Solana per ogni operazione (in dollari).'}) +
     UI.campo('tetto per crypto $', 'imp:tettoCryptoSim', I.tettoCryptoSim, {tipo: 'num', aiuto: 'Dollari massimi su una stessa crypto sommando tutti i bot in simulazione (bot su timeframe diversi possono sommarsi). 0 = nessun tetto.'}) +
     UI.campo('controlla ogni (secondi)', 'imp:cicloSec', I.cicloSec, {tipo: 'int', aiuto: 'Ogni quanto il bot guarda i prezzi. Le decisioni sui segnali si prendono comunque solo a candela chiusa.'}) + '</div>';
-  const schermo = () => UI.ck('tieni lo schermo acceso mentre l\'app è aperta', 'v:schermo', !!wakeLock, 'In questa fase il bot lavora solo con l\'app aperta: con lo schermo spento il telefono la sospende. Il bot in sottofondo arriva con l\'APK (fase 5).', 'schermo');
+  const T = I.telefono, N = V.nativoInfo, app = BS.nativo.presente();
+  const schermo = () => (app ? UI.ck('🔋 lavora in sottofondo (schermo spento, app chiusa)', 'v:sottofondo', T.sottofondo, 'Servizio Android con la notifica fissa «AITOL attivo»: il telefono non sospende il bot. Se Android chiude l\'app per mancanza di memoria il bot si ferma: la notifica mostra l\'ora dell\'ultimo giro, così te ne accorgi.', 'sottofondo') +
+      '<div class="bs-riga"><button class="bs-q" data-az="batteria">' + (N && N.batteriaLibera ? '✓ batteria senza limiti' : '🔋 BATTERIA SENZA LIMITI') + '</button><button class="bs-q" data-az="permNotifiche">' + (N && N.notifiche ? '✓ notifiche permesse' : '🔔 PERMETTI NOTIFICHE') + '</button></div>' +
+      UI.et('NOTIFICHE', 'Acquisti, vendite, esiti in verifica, errori e depositi. Mai Telegram: solo notifiche del telefono.') + UI.seg('imp:telefono.notifiche', T.notifiche, [['off', 'spente'], ['reale', 'solo reale'], ['tutte', 'anche simulazione']])
+    : '<div class="mut" style="font-size:11px">Nel browser il bot lavora solo con la pagina aperta. Il lavoro in sottofondo e le notifiche ci sono nell\'app Android (APK).</div>') +
+    UI.ck('tieni lo schermo acceso mentre l\'app è aperta', 'v:schermo', !!wakeLock, 'Utile se guardi il bot lavorare.', 'schermo');
   const proveRis = V.proveRis ? '<div style="margin-top:6px">' + (V.proveRis.carico ? '<div class="bs-vuoto">eseguo le prove…</div>' :
     '<div class="' + (V.proveRis.ko ? 'bs-gialla' : 'bs-blu') + '">' + (V.proveRis.ko ? '✗ ' + V.proveRis.ko + ' prove NON superate' : '✓ tutte le ' + V.proveRis.righe.length + ' prove superate') + '</div>' +
     V.proveRis.righe.map(r => '<div class="bs-prova"><span class="' + (r.ok ? 'up' : 'dn') + '">' + (r.ok ? '✓' : '✗') + '</span> ' + h(r.nome) + '<div class="d">' + h(r.dettaglio) + '</div></div>').join('')) + '</div>' : '';
@@ -37,7 +48,8 @@ UI.pagine.impostazioni = function () {
       '<div class="mut" style="font-size:10px;margin-top:8px">versione ' + h(BS.VERSIONE) + ' · ora del server Binance ' + (A.fonte.offset() ? (A.fonte.offset() > 0 ? '+' : '') + Math.round(A.fonte.offset() / 1000) + ' s rispetto al telefono' : 'allineata') + '</div>');
   return UI.hh('IMPOSTAZIONI') + '<div class="bs-b">' + UI.sez('im-mercato', '₿ Mercato', I.pausaBtc.attiva ? 'pausa a −' + I.pausaBtc.sogliaPct + '%' : 'spenta', mercato, true) +
     UI.sez('im-sim', '🧪 Simulazione', I.costi.feePct + '% + ' + I.costi.slipPct + '%', sim) +
-    UI.sez('im-schermo', '📱 Telefono', wakeLock ? 'schermo acceso' : '', schermo) +
+    UI.sez('im-schermo', '📱 Telefono', app ? (T.sottofondo ? '<span class="up">sottofondo</span>' : 'solo app aperta') : (wakeLock ? 'schermo acceso' : ''), schermo) +
+    UI.sez('im-aspetto', '🎨 Aspetto', '', () => UI.aspettoSezione()) +
     UI.sez('im-av', '⚙️ Avanzate', vecchio ? '<span class="yel">💾 backup</span>' : '', avanzate) + '</div>';
 };
 
@@ -76,6 +88,9 @@ UI.realeImpostazioni = function () {
     UI.campo('chiave API Jupiter (facoltativa)', 'imp:reale.jupKey', R.jupKey, {lungo: true, aiuto: 'Senza chiave Jupiter concede poche richieste al secondo: va bene per pochi bot. La chiave gratuita si crea su portal.jup.ag. Resta solo su questo telefono.'}) + '</div>';
 };
 Object.assign(UI.azioni, {
+  sottofondo: async () => { const A = BS.app, T = A.S.impostazioni.telefono; T.sottofondo = !T.sottofondo; A.salva(); await A.servizio().catch(e => UI.avvisa(e.message)); UI.render(); },
+  batteria: () => BS.nativo.batteria().catch(e => UI.avvisa(e.message)),
+  permNotifiche: () => BS.nativo.permessoNotifiche().then(() => setTimeout(() => BS.app.leggiInfoNativo(), 4000), e => UI.avvisa(e.message)),
   ckReale: async el => {
     const A = BS.app, k = el.dataset.bind, I = A.S.impostazioni, on = k === 'sbloccoManuale' ? I.reale.sbloccoManuale : I.nateReale;
     if (!on) {

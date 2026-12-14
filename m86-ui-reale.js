@@ -62,7 +62,8 @@ UI.pagine.reale = function () {
           '<div class="bs-riga"><button class="bs-q" data-az="orfanaGestisci" data-mint="' + h(c.mint) + '">PRENDI IN GESTIONE</button><button class="bs-q bs-dg" data-az="orfanaVendi" data-mint="' + h(c.mint) + '">VENDI</button></div>';
       }).join('');
     }) +
-    UI.sez('wsic', '🔑 Sicurezza', '', () => '<div class="bs-f"><label class="bs-lungo"><span class="bs-lt">password</span><input class="bs-inp" type="password" id="wPwS" autocomplete="current-password"></label></div>' +
+    UI.sez('wsic', '🔑 Sicurezza', I.keystore ? 'Keystore' : '', () => (BS.nativo.presente() ? UI.ck('sblocco automatico con il Keystore di Android', 'v:ks', I.keystore, 'Serve al bot in sottofondo: all\'apertura dell\'app il wallet si sblocca da solo, senza password. Il segreto è cifrato con una chiave del telefono che non si può copiare fuori. Attenzione: chi sblocca il tuo telefono e apre AITOL può usare il bot (l\'app non ha una funzione per mandare soldi altrove: solo scambi). Per attivarlo scrivi la password qui sotto.', 'wKeystore') : '') +
+      '<div class="bs-f"><label class="bs-lungo"><span class="bs-lt">password</span><input class="bs-inp" type="password" id="wPwS" autocomplete="current-password"></label></div>' +
       '<div class="bs-riga"><button class="bs-q" data-az="wMostra">MOSTRA CHIAVE (backup)</button><button class="bs-q bs-dg" data-az="wElimina">ELIMINA WALLET</button></div>' +
       (R.mostra ? '<div class="bs-chiave">' + h(R.mostra) + '</div><button class="bs-q bs-larga" data-az="wNascondi">nascondi</button>' : '')) + '</div>';
   return x;
@@ -101,13 +102,22 @@ Object.assign(UI.azioni, {
   copiaInd: async () => { try { await navigator.clipboard.writeText(BS.wallet.salvato(BS.app.storage).pub); UI.avvisa('Indirizzo copiato', true); } catch (e) { UI.avvisa('Copia non riuscita'); } },
   wMostra: async () => { try { UI.V.re.mostra = await BS.wallet.chiaveBackup(BS.wallet.salvato(BS.app.storage), pw('wPwS')); UI.render(); } catch (e) { UI.avvisa(e.message); } },
   wNascondi: () => { UI.V.re.mostra = null; UI.render(); },
+  wKeystore: async () => {
+    const A = BS.app, I = A.S.impostazioni.reale, bl = BS.wallet.salvato(A.storage);
+    if (I.keystore) { await BS.nativo.ksCancella().catch(() => {}); I.keystore = false; A.ctx.log(null, '🔐 sblocco automatico spento: serve di nuovo la password', 'info'); A.salva(); UI.render(); return; }
+    const p = pw('wPwS'); if (!p) { UI.avvisa('Scrivi la password nel campo qui sotto, poi tocca di nuovo'); return; }
+    let seg; try { seg = await BS.wallet.decifra(bl, p); } catch (e) { UI.avvisa(e.message); return; }
+    if (!await UI.chiedi({titolo: 'Sblocco automatico', testo: 'Il wallet si sbloccherà da solo all\'apertura di AITOL, senza password, così il bot può lavorare in sottofondo.\n\nProteggi il telefono con PIN o impronta.', ok: 'ATTIVA'})) { seg.fill(0); return; }
+    try { await BS.nativo.ksSalva(seg, bl.pub); } catch (e) { seg.fill(0); UI.avvisa(e.message); return; }
+    seg.fill(0); I.keystore = true; A.ctx.log(null, '🔑 sblocco automatico con il Keystore di Android attivo', 'info'); A.salva(); UI.render();
+  },
   wElimina: async () => {
     const A = BS.app, bl = BS.wallet.salvato(A.storage), p = pw('wPwS');
     try { await BS.wallet.decifra(bl, p); } catch (e) { UI.avvisa(e.message); return; }
     if (A.S.bots.some(b => b.modo === 'reale' && (b.posizioni.length || b.inCorso.length))) { UI.avvisa('Ci sono posizioni reali aperte: prima vendile'); return; }
     if (!await UI.chiedi({titolo: '1/2 · Eliminare il wallet?', testo: 'La chiave sparisce da questo telefono. I soldi restano sulla blockchain: li recuperi SOLO con la chiave che hai salvato.', ok: 'HO LA CHIAVE', rosso: true})) return;
     if (!await UI.chiedi({titolo: '2/2 · Conferma', testo: 'Elimino il wallet ' + u.corto(bl.pub) + ' da questo telefono.', ok: 'ELIMINA', rosso: true})) return;
-    BS.wallet.cancella(A.storage); A.wallet = null; A.collegaReale(); UI.V.re = {saldi: null, tSaldi: 0, errSaldi: '', nuovo: null, mostra: null};
+    BS.wallet.cancella(A.storage); if (BS.nativo.presente()) await BS.nativo.ksCancella().catch(() => {}); A.S.impostazioni.reale.keystore = false; A.wallet = null; A.collegaReale(); UI.V.re = {saldi: null, tSaldi: 0, errSaldi: '', nuovo: null, mostra: null};
     A.ctx.log(null, '🗑 wallet eliminato dal telefono', 'avviso'); UI.render();
   },
   orfanaVendi: async el => {

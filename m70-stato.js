@@ -14,6 +14,8 @@ function completa(S) {
   S.impostazioni.pausaBtc = Object.assign(base.pausaBtc, S.impostazioni.pausaBtc);
   S.impostazioni.costi = Object.assign(BS.impostazioniBase().costi, S.impostazioni.costi);
   S.impostazioni.reale = Object.assign(BS.impostazioniBase().reale, S.impostazioni.reale);
+  S.impostazioni.telefono = Object.assign(BS.impostazioniBase().telefono, S.impostazioni.telefono);
+  if (!S.impostazioni.aspetto || typeof S.impostazioni.aspetto !== 'object') S.impostazioni.aspetto = {};
   if (!Array.isArray(S.impostazioni.iniettate)) S.impostazioni.iniettate = [];
   S.diario = Array.isArray(S.diario) ? S.diario : []; S.semafori = S.semafori || {}; S.nomi = S.nomi || {};
   Object.assign(BS.nomi, S.nomi);   // nomi delle crypto solo-Solana (per mostrarli; si compra sempre tramite indirizzo)

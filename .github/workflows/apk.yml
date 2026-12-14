@@ -36,21 +36,28 @@ jobs:
           npx cap init "AITOL" it.aitol.app --web-dir www
           npx cap add android
           npx cap sync android
+      - name: Chiave di firma
+        run: |
+          if [ -n "$AITOL_KS_PASS" ]; then
+            echo "AITOL_KS_FILE=$GITHUB_WORKSPACE/firma/aitol.jks" >> "$GITHUB_ENV"
+            echo "AITOL_APK=AITOL.apk" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Manca il segreto AITOL_KS_PASS: APK firmato con una chiave TEMPORANEA (per aggiornarlo va disinstallato)"
+            P=$(openssl rand -hex 16); echo "::add-mask::$P"
+            keytool -genkeypair -keystore "$RUNNER_TEMP/temp.jks" -alias aitol -keyalg RSA -keysize 2048 -validity 30 -storepass "$P" -keypass "$P" -dname "CN=AITOL prova" > /dev/null
+            echo "AITOL_KS_FILE=$RUNNER_TEMP/temp.jks" >> "$GITHUB_ENV"
+            echo "AITOL_KS_PASS=$P" >> "$GITHUB_ENV"
+            echo "AITOL_APK=AITOL-prova.apk" >> "$GITHUB_ENV"
+          fi
       - name: Codice nativo AITOL (sottofondo, notifiche, Keystore, backup, firma)
         run: node android-nativo/applica.js app/android
       - name: Compila APK
         working-directory: app/android
         run: |
           chmod +x gradlew
-          if [ -n "$AITOL_KS_PASS" ]; then
-            export AITOL_KS_FILE="$GITHUB_WORKSPACE/firma/aitol.jks"
-            ./gradlew assembleRelease --no-daemon
-            cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/AITOL.apk"
-          else
-            echo "::warning::Manca il segreto AITOL_KS_PASS: APK di prova con firma provvisoria"
-            ./gradlew assembleDebug --no-daemon
-            cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/AITOL-prova.apk"
-          fi
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/$AITOL_APK"
+          "$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME"/build-tools | sort -V | tail -1)/apksigner verify --print-certs "$GITHUB_WORKSPACE/$AITOL_APK" | grep -E "Signer #1 certificate (DN|SHA-256)"
       - uses: actions/upload-artifact@v4
         with:
           name: AITOL-apk

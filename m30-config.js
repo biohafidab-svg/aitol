@@ -33,8 +33,10 @@ BS.impostazioniBase = () => ({
   paramStrategie: {},                                   // modifiche dell'utente ai parametri delle strategie
   iniettate: [],                                        // strategie iniettate (regole JSON, mai codice)
   guidaFatta: false,
-  nateReale: false, tettoNate: 5,                       // nuove nate in reale: solo con sblocco apposito, $ massimi per token
-  reale: {rpc: 'https://api.mainnet-beta.solana.com', jupKey: '', sbloccoManuale: false, riservaSol: 0.02,
+  nateReale: false, tettoNate: 5,
+  telefono: {sottofondo: true, notifiche: 'reale'},     // solo APK: servizio Android e notifiche del telefono
+  aspetto: {},                                          // solo grafica (m88)                       // nuove nate in reale: solo con sblocco apposito, $ massimi per token
+  reale: {rpc: 'https://api.mainnet-beta.solana.com', jupKey: '', sbloccoManuale: false, keystore: false, riservaSol: 0.02,
     slippageMaxPct: 1, impattoMaxPct: 1, divergenzaMaxPct: 3, solCommissioniMax: 0.005, phantom: false}
 });
 

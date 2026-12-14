@@ -203,6 +203,24 @@ P.push(
     atteso(sc && sc.mint === 'z', 'scelta per simbolo sbagliata (doveva essere verificato e più liquido)');
     return '6 regole di acquisto · filtro automatico · scelta per nome → indirizzo verificato';
   }},
+  {nome: 'Notifiche del telefono: solo operazioni e avvisi importanti, rispettando la scelta (spente / solo reale / tutte)', async fn() {
+    const N = BS.nativo.daNotificare, re = {modo: 'reale'}, si = {modo: 'sim'};
+    const casi = [[N('🟢 comprato JUP', 'compra', re, 'reale'), true], [N('🟢 comprato JUP', 'compra', si, 'reale'), false], [N('🟢 comprato JUP', 'compra', si, 'tutte'), true],
+      [N('✅ venduto', 'vinta', re, 'off'), false], [N('⏳ esito in verifica', 'avviso', re, 'reale'), true], [N('⏭ segnale saltato', 'avviso', re, 'reale'), false],
+      [N('📥 deposito ricevuto', 'info', null, 'reale'), false], [N('📥 deposito ricevuto', 'avviso', null, 'reale'), true], [N('ℹ️ lista aggiornata', 'info', null, 'tutte'), false]];
+    casi.forEach(([v, att], i) => atteso(v === att, 'caso ' + (i + 1) + ': atteso ' + att));
+    atteso(!BS.nativo.presente(), 'fuori dall\'APK la parte Android deve risultare assente');
+    return casi.length + ' casi corretti';
+  }},
+  {nome: 'Sblocco dal Keystore: stesso wallet della password; un segreto di un altro wallet viene rifiutato', async fn() {
+    if (!cripto()) return 'saltata: crittografia non disponibile';
+    const {seg, bl} = await walletProva(), w = await BS.wallet.daSegreto(seg.slice(), bl.pub);
+    atteso(w.pubkey === bl.pub, 'wallet diverso');
+    const altro = await BS.wallet.crea(); let rif = false; try { await BS.wallet.daSegreto(altro, bl.pub); } catch (e) { rif = /altro wallet/.test(e.message); }
+    atteso(rif, 'segreto di un altro wallet accettato');
+    const s2 = seg.slice(); await BS.wallet.daSegreto(s2, bl.pub); atteso(s2.every(x => x === 0), 'il segreto non viene azzerato dopo l\'uso');
+    return 'wallet ' + w.corto + ' · altro wallet rifiutato · segreto azzerato';
+  }},
   {nome: 'Codice QR dell\'indirizzo: struttura corretta (verificato anche con un lettore indipendente in sviluppo)', async fn() {
     const B = BS.qr.codifica('7xKp4RwQm2abcdEFGHjkLMNpqRSTuvWXyz12345bT9Qm2'), N = B.length;
     atteso(N === 33, 'versione inattesa: ' + N);

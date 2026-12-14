@@ -32,8 +32,44 @@ A.collegaReale = function () {
   const msg = bl ? 'wallet bloccato: sbloccalo nella pagina REALE' : 'manca il wallet del bot (pagina REALE)';
   A.esecutori.reale = {reale: true, preflight: async () => msg, invia: async () => ({stato: 'fallito', errore: msg}), verifica: async o => verif ? verif.verifica(o) : {stato: 'incerto'}};
 };
-let occupato = false;
-function collega() { A.ctx = BS.creaCtx({S: A.S, fonte, storage, esecutori: A.esecutori}); A.collegaReale(); BS.iniettate.carica(A.S); }
+let occupato = false, ultimoGiroT = 0;
+const notificati = {};
+function collega() {
+  A.ctx = BS.creaCtx({S: A.S, fonte, storage, esecutori: A.esecutori}); A.collegaReale(); BS.iniettate.carica(A.S);
+  // notifiche del telefono (solo APK): stesse righe del log, filtrate; la stessa riga al massimo una volta ogni 30 minuti
+  const log0 = A.ctx.log;
+  A.ctx.log = (bot, testo, tipo) => {
+    log0(bot, testo, tipo);
+    if (!BS.nativo.presente() || !BS.nativo.daNotificare(testo, tipo, bot, A.S.impostazioni.telefono.notifiche)) return;
+    const k = String(testo).replace(/[\d.,]+/g, '#'), t = Date.now(); if (notificati[k] && t - notificati[k] < 30 * 60e3) return; notificati[k] = t;
+    BS.nativo.notifica('AITOL' + (bot ? ' · ' + bot.nome : ''), String(testo)).catch(() => {});
+  };
+  if (UI.applicaAspetto) UI.applicaAspetto();
+}
+// ---- solo APK: servizio in sottofondo e sblocco con il Keystore ----
+A.leggiInfoNativo = async () => { if (!BS.nativo.presente()) return; try { UI.V.nativoInfo = await BS.nativo.info(); UI.aggiorna(); } catch (e) { /* niente */ } };
+A.servizio = async () => {
+  if (!BS.nativo.presente()) return;
+  if (A.S.impostazioni.telefono.sottofondo) { await BS.nativo.permessoNotifiche().catch(() => {}); await BS.nativo.avviaServizio(A.S.impostazioni.cicloSec); }
+  else await BS.nativo.fermaServizio();
+  A.leggiInfoNativo();
+};
+A.giroDaServizio = () => { if (Date.now() - ultimoGiroT >= A.S.impostazioni.cicloSec * 1000 - 3000) A.giroOra(); };
+function statoServizio() {
+  if (!BS.nativo.presente() || !A.S.impostazioni.telefono.sottofondo) return;
+  const B = A.S.bots, acc = B.filter(b => b.acceso).length, ap = B.reduce((a, b) => a + b.posizioni.length, 0), re = B.some(b => b.modo === 'reale');
+  const t = 'ultimo giro ' + new Date().toLocaleTimeString('it-IT', {hour: '2-digit', minute: '2-digit'}) + ' · ' + acc + ' bot accesi · ' + ap + ' posizioni aperte' + (re ? (A.wallet ? ' · wallet sbloccato' : ' · 🔐 wallet BLOCCATO') : '');
+  BS.nativo.aggiornaServizio(t, A.S.impostazioni.cicloSec).catch(() => {});
+}
+async function sbloccoKeystore() {
+  const bl = BS.wallet.salvato(storage); if (!BS.nativo.presente() || !A.S.impostazioni.reale.keystore || !bl || A.wallet) return;
+  try {
+    const r = await BS.nativo.ksLeggi(); if (!r) { A.S.impostazioni.reale.keystore = false; return; }
+    const w = await BS.wallet.daSegreto(r.seg, bl.pub);
+    const g = await rpc.genesi().catch(() => null); if (g && g !== BS.reale.GENESIS) { A.ctx.log(null, '⛔ nodo RPC non è Solana mainnet: sblocco automatico annullato', 'avviso'); return; }
+    A.wallet = w; A.collegaReale(); A.ctx.log(null, '🔓 wallet sbloccato dal Keystore', 'info'); UI.render();
+  } catch (e) { A.ctx.log(null, '🔐 sblocco automatico non riuscito: ' + e.message + ' · sblocca con la password', 'avviso'); }
+}
 A.salva = () => A.ctx.salva();
 A.giroOra = async function () {
   if (occupato) return; occupato = true;
@@ -43,7 +79,7 @@ A.giroOra = async function () {
     await BS.universi.aggiorna(A.ctx, A.deps).catch(e => A.ctx.erroreRete('universi', e));
   }
   catch (e) { A.ctx.log(null, '❌ errore: ' + (e && e.message || e), 'avviso'); }
-  finally { occupato = false; UI.aggiorna(); if (UI.radarCampiona) UI.radarCampiona().then(() => {}, () => {}); }
+  finally { occupato = false; ultimoGiroT = Date.now(); statoServizio(); UI.aggiorna(); if (UI.radarCampiona) UI.radarCampiona().then(() => {}, () => {}); }
 };
 A.riavviaTimer = () => { clearInterval(A.timer); A.timer = setInterval(A.giroOra, A.S.impostazioni.cicloSec * 1000); };
 A.sostituisci = S => { A.S = S; collega(); A.salva(); UI.render(); A.giroOra(); };
@@ -52,7 +88,11 @@ UI.avviaEventi();
 UI.render();
 if (!A.S.impostazioni.guidaFatta && !A.S.bots.length) UI.guida.apri();
 if (car.avviso) UI.info('Attenzione', car.avviso);
-if (A.S.bots.some(b => b.modo === 'reale' && (b.posizioni.length || b.inCorso.length))) setTimeout(() => UI.avvisa('🔐 Hai posizioni REALI: sblocca il wallet (pagina REALE) perché il bot possa venderle'), 1500);
+(async () => {
+  await sbloccoKeystore();
+  if (!A.wallet && A.S.bots.some(b => b.modo === 'reale' && (b.posizioni.length || b.inCorso.length))) UI.avvisa('🔐 Hai posizioni REALI: sblocca il wallet (pagina REALE) perché il bot possa venderle');
+  A.servizio().catch(e => A.ctx.log(null, '⚠️ servizio in sottofondo non avviato: ' + e.message, 'avviso'));
+})();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') A.giroOra(); });
 A.riavviaTimer();
 A.giroOra();
