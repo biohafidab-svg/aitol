@@ -70,6 +70,9 @@ public class AitolNativo extends Plugin {
         r.put("batteriaLibera", pm != null && pm.isIgnoringBatteryOptimizations(ctx().getPackageName()));
         r.put("notifiche", Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(ctx(), Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED);
         r.put("keystore", ctx().getSharedPreferences(PREF, Context.MODE_PRIVATE).contains("w"));
+        SharedPreferences sv = ctx().getSharedPreferences("aitol_servizio", Context.MODE_PRIVATE);
+        r.put("battiti", sv.getLong("n", 0)); r.put("ultimoBattito", sv.getLong("t", 0)); r.put("avvioServizio", sv.getLong("avvio", 0)); r.put("avviiServizio", sv.getLong("avvii", 0));
+        r.put("produttore", Build.MANUFACTURER);
         try {
             android.content.pm.PackageInfo pi = ctx().getPackageManager().getPackageInfo(ctx().getPackageName(), 0);
             r.put("versione", pi.versionName);

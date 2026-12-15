@@ -10,10 +10,14 @@ BS.creaCtx = function ({S, fonte, storage, esecutori, suLog}) {
     esecutore: bot => (esecutori && esecutori[bot.modo]) || (bot.modo === 'sim' ? sim : null) || {reale: true, invia: async () => ({stato: 'fallito', errore: 'modalità reale non disponibile'}), verifica: async () => ({stato: 'incerto'})},
     salva: () => { if (storage) BS.stato.salva(storage, S, ctx.ora()); },
     log: (bot, testo, tipo) => { BS.stato.log(S, ctx.ora(), bot, testo, tipo); if (suLog) suLog(); },
-    // stato delle fonti (per la 🔔): una riga di log quando un errore inizia e una quando finisce, non una a ogni giro
+    // stato delle fonti (per la 🔔). Una fonte diventa ROSSA solo se l'errore dura 1 minuto o se in 5 minuti ci sono almeno 5 errori
+    // (così un servizio che ogni tanto rifiuta una richiesta non riempie il log); torna verde dopo 5 minuti senza errori.
     erroreRete: (chi, e) => { const m = String(e && e.message || e), t = Date.now(), r = rete[chi] = rete[chi] || {};
-      if (r.ok !== false || r.msg !== m) { if (r.ok !== false) r.da = t; r.ok = false; r.msg = m; ctx.log(null, '📡 ' + chi + ': ' + m + ' · riprovo da solo', 'avviso'); } r.tErr = t; },
-    okRete: chi => { const r = rete[chi] = rete[chi] || {}, prima = r.ok === false; r.ok = true; r.tOk = Date.now(); r.msg = ''; if (prima) ctx.log(null, '📡 ' + chi + ': di nuovo raggiungibile', 'info'); },
+      r.fail = (r.fail || []).filter(x => t - x < 5 * 60e3).concat([t]); r.failDa = r.failDa || t; r.msg = m; r.tErr = t;
+      if (r.ok !== false && (t - r.failDa >= 60e3 || r.fail.length >= 5)) { r.ok = false; r.da = r.failDa; ctx.log(null, '📡 ' + chi + ': ' + m + (r.fail.length >= 5 ? ' (' + r.fail.length + ' errori in 5 min)' : '') + ' · riprovo da solo', 'avviso'); } },
+    okRete: chi => { const t = Date.now(), r = rete[chi] = rete[chi] || {}; r.tOk = t; r.failDa = null;
+      if (r.ok === false && !(r.fail || []).some(x => t - x < 5 * 60e3)) { r.ok = true; r.msg = ''; ctx.log(null, '📡 ' + chi + ': di nuovo regolare', 'info'); }
+      else if (r.ok !== false) r.ok = true; },
     erroriRete: () => Object.keys(rete).filter(k => rete[k].ok === false),
     statoRete: () => rete
   };

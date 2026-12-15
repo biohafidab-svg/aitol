@@ -164,7 +164,7 @@ async function giroBot(ctx, bot, prezzi, pausa, assente) {
     const vt = BS.universi.vietato(S, bot, it); if (vt) { logUnaVolta(ctx, bot, 'v' + sym, '⏭ ' + vt, 'info'); continue; }
     let meglio = null;
     for (const tf of TFS) {   // 🧭 Opportunista: guarda tutti i timeframe accesi e tiene il segnale migliore (una posizione per crypto)
-      if (String(sym).startsWith('sol:') && !BS.dex.GT_TF[tf]) { logUnaVolta(ctx, bot, 'gt' + sym + tf, '⏭ ' + it.nome + ': ' + tf + ' non disponibile per le crypto solo-Solana (GeckoTerminal ha 5m, 15m, 1h, 4h, 1d)', 'info'); continue; }
+      if (String(sym).startsWith('sol:') && !BS.dex.GT_TF[tf]) { logUnaVolta(ctx, bot, 'gt' + tf, '⏭ ' + tf + ' saltato per le crypto solo-Solana: GeckoTerminal ha solo 5m, 15m, 1h, 4h, 1d', 'info'); continue; }
       const c = await candele(sym, tf); if (!c || c.length < 60) continue;
       const last = c[c.length - 1]; if (last.t < ultimaChiusaAttesa(tf, now)) continue;   // dati non aggiornati: niente segnali
       const kc = opp ? sym + '|' + tf : sym;

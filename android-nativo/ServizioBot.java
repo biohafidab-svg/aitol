@@ -33,6 +33,8 @@ public class ServizioBot extends Service {
         @Override
         public void run() {
             try { AitolNativo.giro(); } catch (Exception ignored) { }
+            // diario del servizio: quante volte ha battuto e quando (per capire se Android lo chiude o se è la pagina a fermarsi)
+            getSharedPreferences("aitol_servizio", MODE_PRIVATE).edit().putLong("n", getSharedPreferences("aitol_servizio", MODE_PRIVATE).getLong("n", 0) + 1).putLong("t", System.currentTimeMillis()).apply();
             h.postDelayed(this, periodoMs);
         }
     };
@@ -97,6 +99,7 @@ public class ServizioBot extends Service {
         h = new Handler(Looper.getMainLooper());
         h.postDelayed(battito, 3000);
         attivo = this;
+        getSharedPreferences("aitol_servizio", MODE_PRIVATE).edit().putLong("avvio", System.currentTimeMillis()).putLong("avvii", getSharedPreferences("aitol_servizio", MODE_PRIVATE).getLong("avvii", 0) + 1).apply();
     }
 
     @Override

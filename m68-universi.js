@@ -20,9 +20,11 @@ async function meme(tok) {
   for (const s of MEME) { try { const t = scegli(await tok.cerca(s), s); if (t) out.push(voce(t)); } catch (e) { /* uno che manca non blocca gli altri */ } }
   return out;
 }
+// stablecoin (valgono ~1 $ e non si muovono): inutili da comprare per guadagnare
+const stabile = t => /^(USDC|USDT|USDS|PYUSD|USD1|USDE|USDG|FDUSD|DAI|EURC|CASH|JUPUSD|USDH|USX|UXD)$/i.test(t.simbolo) || /usd/i.test(t.simbolo) && t.prezzo > 0.97 && t.prezzo < 1.03 || (t.prezzo > 0.985 && t.prezzo < 1.015 && t.ch24 != null && Math.abs(t.ch24) < 0.6);
 function filtraAuto(lista, ora) {
   const F = FILTRI.auto;
-  return lista.filter(t => !t.sus && t.verificato && t.liquidita >= F.liqMin && t.nato && ora - t.nato >= F.etaGiorni * 864e5 && t.mint !== BS.reale.USDC && !/^(USDC|USDT|USDS|PYUSD|USD1)$/i.test(t.simbolo)).slice(0, F.max);
+  return lista.filter(t => !t.sus && t.verificato && t.liquidita >= F.liqMin && t.nato && ora - t.nato >= F.etaGiorni * 864e5 && t.mint !== BS.reale.USDC && !stabile(t)).slice(0, F.max);
 }
 function filtraNate(lista, ora) {
   const F = FILTRI.nate;
@@ -72,5 +74,5 @@ async function cerca(tok, testo) {
   const L = await tok.cerca(t);
   return L.sort((a, b) => (b.verificato - a.verificato) || (b.liquidita - a.liquidita)).slice(0, 12);
 }
-BS.universi = {MEME, OGNI, FILTRI, meme, filtraAuto, filtraNate, sostituisciLista, aggiorna, vietato, cerca, voce, scegli};
+BS.universi = {stabile, MEME, OGNI, FILTRI, meme, filtraAuto, filtraNate, sostituisciLista, aggiorna, vietato, cerca, voce, scegli};
 })(globalThis.BS = globalThis.BS || {});

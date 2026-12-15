@@ -34,7 +34,7 @@ function valuta(info, extra = {}, ora = Date.now()) {
   const top = +a.topHoldersPercentage; if (isFinite(top) && a.topHoldersPercentage != null) { if (top > SOGLIE.holderRosso) R.push('i primi 10 holder hanno il ' + top.toFixed(0) + '%'); else if (top > SOGLIE.holderGiallo) G.push('primi 10 holder: ' + top.toFixed(0) + '%'); } else G.push('distribuzione holder: non determinabile');
   const dev = +a.devBalancePercentage; if (isFinite(dev) && a.devBalancePercentage != null && dev > SOGLIE.devGiallo) G.push('lo sviluppatore ha il ' + dev.toFixed(0) + '%');
   if (info.prog === BS.reale.TOKEN22) {
-    if (!extra.estensioni) G.push('Token-2022: estensioni non determinabili (serve il nodo RPC)');
+    if (!extra.estensioni) G.push('Token-2022: estensioni non determinabili (il nodo Solana non ha risposto)');
     else extra.estensioni.forEach(e => { const n = e.extension || e; if (EST_ROSSE[n]) R.push('Token-2022: ' + EST_ROSSE[n]); if (n === 'defaultAccountState' && e.state && e.state.accountState === 'frozen') R.push('Token-2022: conti congelati di default'); });
   }
   if (extra.giro) {
@@ -63,7 +63,17 @@ async function estensioni(rpc, mint) {
 async function controlla(deps, mint, ora = Date.now()) {
   let info = null; try { info = await deps.tok.perMint(mint); } catch (e) { return {livello: 'giallo', motivi: ['🟡 dati Jupiter non disponibili: ' + e.message, '🟡 controllo da ripetere'], t: ora}; }
   const extra = {};
-  if (info && info.prog === BS.reale.TOKEN22 && deps.rpc) { try { extra.estensioni = await estensioni(deps.rpc, mint); } catch (e) { extra.estensioni = null; } }
+  if (info && deps.rpc && (info.prog === BS.reale.TOKEN22 || info.audit.mintAuthorityDisabled == null || info.audit.freezeAuthorityDisabled == null)) {
+    try {   // dati del token letti direttamente dalla blockchain (fonte primaria)
+      const r = await deps.rpc.infoConto(mint), inf = r && r.value && r.value.data && r.value.data.parsed && r.value.data.parsed.info;
+      if (inf) {
+        info.audit = Object.assign({}, info.audit);
+        if (info.audit.mintAuthorityDisabled == null) info.audit.mintAuthorityDisabled = !inf.mintAuthority;
+        if (info.audit.freezeAuthorityDisabled == null) info.audit.freezeAuthorityDisabled = !inf.freezeAuthority;
+        if (info.prog === BS.reale.TOKEN22) extra.estensioni = inf.extensions || [];
+      }
+    } catch (e) { if (info.prog === BS.reale.TOKEN22) extra.estensioni = null; }
+  }
   if (info && deps.jup) { try { extra.giro = await andataRitorno(deps.jup, mint); } catch (e) { extra.giro = null; } }
   const v = valuta(info, extra, ora); v.info = info; return v;
 }

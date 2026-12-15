@@ -13,7 +13,7 @@ function creaJupTokens({fetchFn = (...a) => globalThis.fetch(...a), chiave = () 
   const get = path => q(async () => { const r = await fetchFn(JT + path, {headers: chiave() ? {'x-api-key': chiave()} : {}, signal: AbortSignal.timeout(15000)}); if (!r.ok) throw new Error('Jupiter token HTTP ' + r.status); return r.json(); });
   const norm = t => ({mint: t.id, simbolo: String(t.symbol || '').slice(0, 20), nome: String(t.name || '').slice(0, 40), dec: t.decimals, prezzo: +t.usdPrice || null, liquidita: +t.liquidity || 0, mcap: +t.mcap || 0,
     verificato: !!t.isVerified, prog: t.tokenProgram || '', nato: Date.parse((t.firstPool && t.firstPool.createdAt) || t.createdAt || '') || null,
-    audit: t.audit || {}, vol24: t.stats24h ? (+t.stats24h.buyVolume || 0) + (+t.stats24h.sellVolume || 0) : 0, organic: +t.organicScore || 0, sus: !!(t.audit && t.audit.isSus), tags: t.tags || []});
+    audit: t.audit || {}, vol24: t.stats24h ? (+t.stats24h.buyVolume || 0) + (+t.stats24h.sellVolume || 0) : 0, ch24: t.stats24h ? +t.stats24h.priceChange || 0 : null, organic: +t.organicScore || 0, sus: !!(t.audit && t.audit.isSus), tags: t.tags || []});
   return {
     async cerca(testo) { const j = await get('/search?query=' + encodeURIComponent(testo)); return (Array.isArray(j) ? j : []).map(norm); },
     async perMint(mint) { const c = cache[mint]; if (c && Date.now() - c.t < 600e3) return c.v; const L = await this.cerca(mint), v = L.find(x => x.mint === mint) || null; cache[mint] = {t: Date.now(), v}; return v; },
@@ -24,8 +24,12 @@ function creaJupTokens({fetchFn = (...a) => globalThis.fetch(...a), chiave = () 
 }
 
 function creaGecko({fetchFn = (...a) => globalThis.fetch(...a), ora = Date.now} = {}) {
-  const q = coda(2200), pool = {}, KC = {};
-  const get = path => q(async () => { const r = await fetchFn(GT + path, {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(15000)}); if (r.status === 429) throw new Error('GeckoTerminal: troppe richieste'); if (!r.ok) throw new Error('GeckoTerminal HTTP ' + r.status); return r.json(); });
+  const q = coda(3000), pool = {}, KC = {}; let fermoFino = 0;
+  const get = path => q(async () => {
+    if (Date.now() < fermoFino) throw new Error('GeckoTerminal in pausa per troppe richieste, riprendo tra ' + Math.ceil((fermoFino - Date.now()) / 1000) + ' s');
+    let r; try { r = await fetchFn(GT + path, {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(15000)}); } catch (e) { fermoFino = Date.now() + 60e3; throw new Error('GeckoTerminal non risponde (probabile limite di richieste): pausa di 1 minuto'); }
+    if (r.status === 429) { fermoFino = Date.now() + 60e3; throw new Error('GeckoTerminal: troppe richieste, pausa di 1 minuto'); }
+    if (!r.ok) throw new Error('GeckoTerminal HTTP ' + r.status); return r.json(); });
   async function poolPrincipale(mint) {   // il pool con più liquidità
     const c = pool[mint]; if (c && ora() - c.t < 3600e3) return c.p;
     const j = await get('/tokens/' + mint + '/pools?page=1'), L = (j.data || []).map(d => ({id: d.attributes.address, liq: +d.attributes.reserve_in_usd || 0})).sort((a, b) => b.liq - a.liq);
@@ -47,8 +51,9 @@ function creaGecko({fetchFn = (...a) => globalThis.fetch(...a), ora = Date.now} 
     const ms = BS.TF[tf], now = ora(), p = await poolPrincipale(mint); let prima = null, tutte = [];
     for (let k = 0; k < Math.ceil(n / 1000); k++) {
       const j = await get('/pools/' + p + '/ohlcv/' + T[0] + '?aggregate=' + T[1] + '&limit=1000&currency=usd&token=' + mint + (prima ? '&before_timestamp=' + prima : ''));
-      const L = ((j.data && j.data.attributes && j.data.attributes.ohlcv_list) || []).map(x => ({t: x[0] * 1000, o: +x[1], h: +x[2], l: +x[3], c: +x[4], v: +x[5], ct: x[0] * 1000 + ms - 1})).filter(x => x.ct < now && x.c > 0).sort((a, b) => a.t - b.t);
-      if (!L.length) break; tutte = L.concat(tutte.filter(x => x.t > L[L.length - 1].t)); prima = Math.floor(L[0].t / 1000); if (L.length < 1000) break;
+      const G = (j.data && j.data.attributes && j.data.attributes.ohlcv_list) || [];
+      const L = G.map(x => ({t: x[0] * 1000, o: +x[1], h: +x[2], l: +x[3], c: +x[4], v: +x[5], ct: x[0] * 1000 + ms - 1})).filter(x => x.ct < now && x.c > 0).sort((a, b) => a.t - b.t);
+      if (!L.length) break; tutte = L.concat(tutte.filter(x => x.t > L[L.length - 1].t)); prima = Math.floor(L[0].t / 1000); if (G.length < 1000) break;
     }
     return tutte.slice(-n);
   }

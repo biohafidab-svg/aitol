@@ -71,8 +71,9 @@ function creaFonteBinance({fetchFn = (typeof fetch !== 'undefined' ? fetch.bind(
     await sincOra().catch(() => {});
     const now = ora(); let fine = null, tutte = [];
     for (let k = 0; k < Math.ceil(n / 1000) && tutte.length < n; k++) {
-      const c = mappa(await bget('/api/v3/klines?symbol=' + encodeURIComponent(sym) + '&interval=' + tf + '&limit=1000' + (fine ? '&endTime=' + fine : '')), now);
-      if (!c.length) break; tutte = c.concat(tutte.filter(x => x.t > c[c.length - 1].t)); fine = c[0].t - 1; if (c.length < 1000) break;
+      const grezze = await bget('/api/v3/klines?symbol=' + encodeURIComponent(sym) + '&interval=' + tf + '&limit=1000' + (fine ? '&endTime=' + fine : ''));
+      const c = mappa(grezze, now);   // la candela ancora aperta viene scartata: la fine della storia si capisce dalla pagina GREZZA
+      if (!c.length) break; tutte = c.concat(tutte.filter(x => x.t > c[c.length - 1].t)); fine = c[0].t - 1; if (grezze.length < 1000) break;
     }
     return tutte.slice(-n);
   }

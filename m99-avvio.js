@@ -66,7 +66,29 @@ A.servizio = async () => {
   else await BS.nativo.fermaServizio();
   A.leggiInfoNativo();
 };
-A.giroDaServizio = () => { if (Date.now() - ultimoGiroT >= A.S.impostazioni.cicloSec * 1000 - 3000) A.giroOra(); };
+A.giroDaServizio = () => { try { localStorage.setItem('aitol_giroServ', String(Date.now())); } catch (e) {} if (Date.now() - ultimoGiroT >= A.S.impostazioni.cicloSec * 1000 - 3000) A.giroOra(); };
+// al rientro: confronto tra i battiti del servizio Android e i giri fatti dalla pagina, per capire DOVE si ferma il sottofondo
+let infoPrima = null;
+async function diagnosiSottofondo(rientro) {
+  if (!BS.nativo.presente() || !A.S.impostazioni.telefono.sottofondo) return;
+  let inf; try { inf = await BS.nativo.info(); } catch (e) { return; }
+  UI.V.nativoInfo = inf;
+  if (rientro && infoPrima) {
+    const nb = inf.battiti - infoPrima.battiti, ug = +(localStorage.getItem('aitol_giroServ') || 0), f = t => t ? new Date(t).toLocaleTimeString('it-IT', {hour: '2-digit', minute: '2-digit'}) : '—';
+    const fuori = Date.now() - infoPrima.t;
+    if (fuori > 5 * 60e3) {
+      const atteso = Math.floor(fuori / (A.S.impostazioni.cicloSec * 1000));
+      const esito = !inf.servizio && nb < atteso * 0.5 ? 'il servizio è stato CHIUSO da Android (impostazioni batteria del telefono)'
+        : nb >= atteso * 0.5 && (!ug || Date.now() - ug > 10 * 60e3) ? 'il servizio era VIVO ma la pagina del bot era ferma'
+        : nb < atteso * 0.5 ? 'il servizio batteva a rilento (Android lo ha rallentato)' : 'tutto regolare';
+      A.ctx.log(null, '🔋 diagnosi sottofondo: fuori ' + Math.round(fuori / 60e3) + ' min · battiti del servizio ' + nb + ' su ~' + atteso + ' attesi (ultimo ' + f(inf.ultimoBattito) + ') · ultimo giro della pagina ' + f(ug) + ' · servizio ora ' + (inf.servizio ? 'attivo' : 'NON attivo') + ' · ' + (inf.produttore || '') + ' → ' + esito, esito === 'tutto regolare' ? 'info' : 'avviso');
+    }
+  }
+  if (!rientro && !infoPrima && inf.ultimoBattito && Date.now() - inf.ultimoBattito > 10 * 60e3)
+    A.ctx.log(null, '🔋 diagnosi sottofondo: l\'app era stata CHIUSA del tutto · ultimo battito del servizio alle ' + new Date(inf.ultimoBattito).toLocaleTimeString('it-IT', {hour: '2-digit', minute: '2-digit'}) + ' · ' + (inf.produttore || '') + ' → Android ha chiuso AITOL (impostazioni batteria / avvio automatico del telefono)', 'avviso');
+  infoPrima = Object.assign({t: Date.now()}, inf);
+}
+document.addEventListener('visibilitychange', () => diagnosiSottofondo(document.visibilityState === 'visible'));
 function statoServizio() {
   if (!BS.nativo.presente() || !A.S.impostazioni.telefono.sottofondo) return;
   const B = A.S.bots, acc = B.filter(b => b.acceso).length, ap = B.reduce((a, b) => a + b.posizioni.length, 0), re = B.some(b => b.modo === 'reale');
@@ -105,6 +127,7 @@ if (car.avviso) UI.info('Attenzione', car.avviso);
   await sbloccoKeystore();
   if (!A.wallet && A.S.bots.some(b => b.modo === 'reale' && (b.posizioni.length || b.inCorso.length))) UI.avvisa('🔐 Hai posizioni REALI: sblocca il wallet (pagina REALE) perché il bot possa venderle');
   A.controllaAggiornamento(false);
+  setTimeout(() => diagnosiSottofondo(false), 4000);
   A.servizio().catch(e => A.ctx.log(null, '⚠️ servizio in sottofondo non avviato: ' + e.message, 'avviso'));
 })();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') A.giroOra(); });

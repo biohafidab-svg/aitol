@@ -86,7 +86,7 @@ async function esegui({S, fonte, strategie, simboli, tfs, ordine, ora, onProg}) 
       let K = (STORIA.get(sym + '|' + g.tf) || {}).K;
       if (!K) { if (onProg) onProg(k, tot, {st: g.st, tf: g.tf, sym, scarico: true}); K = await storiaDi(fonte, sym, g.tf); }
       else if (onProg && k % 4 === 0) onProg(k, tot, {st: g.st, tf: g.tf, sym});
-      if (!K || K.length < 200) continue;
+      if (!K || K.length < 200) { (g.senza = g.senza || []).push(sym); continue; }
       const ord = Object.assign({}, b0.ordine, {tipo: ordine || BS.strategie.ELENCO[g.st].ordineConsigliato});
       const r = BS.prova.provaRapida(K, {strategia: g.st, param: BS.strategie.parametri(g.st, S.impostazioni.paramStrategie[g.st]), ordine: ord, uscite: b0.uscite, costi});
       const cut = K[Math.floor(K.length * K0.studioPct / 100)].t, st = r.trade.filter(t => t.tIn < cut).map(t => t.pnlPct), ve = r.trade.filter(t => t.tIn >= cut).map(t => t.pnlPct);
@@ -111,7 +111,8 @@ async function esegui({S, fonte, strategie, simboli, tfs, ordine, ora, onProg}) 
     righe.push(dalVivo(S, riga));
   });
   const best = righe.filter(r => r.nV >= K0.minVerifica && r.nS >= K0.minStudio).sort((a, b) => b.tV - a.tV)[0];
-  S.lab = {t: ora(), m, righe, soglie: Object.assign({}, K0), simboli: simboli.length, migliore: best ? {strat: best.strat, tf: best.tf, t: best.tV, serve: invPhi(1 - K0.alfa / m)} : null};
+  const senza = Array.from(new Set(gruppi.flatMap(g => g.senza || []))), candMedie = Math.round(gruppi.reduce((a, g) => a + g.s.n + g.v.n, 0) / Math.max(1, gruppi.length));
+  S.lab = {t: ora(), m, righe, soglie: Object.assign({}, K0), simboli: simboli.length, senzaStoria: senza, opMedie: candMedie, migliore: best ? {strat: best.strat, tf: best.tf, t: best.tV, serve: invPhi(1 - K0.alfa / m)} : null};
   return S.lab;
 }
 

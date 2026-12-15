@@ -240,6 +240,38 @@ P.push(
     atteso(!neg.righe.some(r => r.label === 'candidata'), 'su prezzo casuale il Lab ha trovato una candidata: troppo permissivo');
     return 'vantaggio vero: ' + pos.righe.filter(r => r.label === 'candidata').map(r => r.strat + ' t=' + r.tV.toFixed(1)).join(', ') + ' · casuale: nessuna candidata';
   }},
+  {nome: 'Storia lunga per il Lab: scarica davvero tutte le pagine (Binance 5000 candele, GeckoTerminal 3000) e non si ferma alla prima', async fn() {
+    const H1 = 3600e3, NOW = 1.75e12, base = Math.floor(NOW / H1) * H1;
+    const fb = async url => { const q = new URL(url);
+      if (q.pathname.endsWith('/time')) return {ok: true, status: 200, json: async () => ({serverTime: NOW})};
+      const lim = +q.searchParams.get('limit'), end = q.searchParams.get('endTime'), last = end ? Math.floor(+end / H1) * H1 : base, out = [];
+      for (let i = lim - 1; i >= 0; i--) { const t = last - i * H1; out.push([t, '1', '1.01', '0.99', '1', '10', t + H1 - 1]); }
+      return {ok: true, status: 200, json: async () => out}; };
+    const B = await BS.dati.creaFonteBinance({fetchFn: fb, oraLocale: () => NOW}).storia('SOLUSDT', '1h', 5000);
+    atteso(B.length >= 4990, 'Binance: solo ' + B.length + ' candele invece di ~5000');
+    atteso(B.every((k, i) => !i || k.t - B[i - 1].t === H1), 'Binance: candele mancanti o doppie');
+    const fg = async url => { const q = new URL(url);
+      if (/\/pools\?/.test(url) || q.pathname.endsWith('/pools')) return {ok: true, status: 200, json: async () => ({data: [{attributes: {address: 'P', reserve_in_usd: '1'}}]})};
+      const bt = q.searchParams.get('before_timestamp'), last = bt ? Math.floor((+bt * 1000 - 1) / H1) * H1 : base, out = [];
+      for (let i = 0; i < 1000; i++) { const t = last - i * H1; out.push([t / 1000, 1, 1.01, 0.99, 1, 10]); }
+      return {ok: true, status: 200, json: async () => ({data: {attributes: {ohlcv_list: out}}})}; };
+    const G = await BS.dex.creaGecko({fetchFn: fg, ora: () => NOW}).storia('MintFinto1111111111111111111111111111111111', '1h', 3000);
+    atteso(G.length >= 2990, 'GeckoTerminal: solo ' + G.length + ' candele invece di ~3000');
+    return 'Binance ' + B.length + ' candele · GeckoTerminal ' + G.length + ' candele';
+  }},
+  {nome: 'Fonti che vanno e vengono: niente log a ogni giro; rosso solo con tanti errori o errore che dura', async fn() {
+    const S = BS.stato.nuovoStato(0), c = BS.creaCtx({S, fonte: {ora: () => 0}});
+    for (let k = 0; k < 3; k++) { c.erroreRete('X', 'rifiuto'); c.okRete('X'); }
+    atteso(!c.erroriRete().includes('X') && !S.log.some(l => /📡/.test(l.testo)), 'pochi errori isolati: niente rosso e niente log');
+    for (let k = 0; k < 3; k++) { c.erroreRete('X', 'rifiuto'); c.okRete('X'); }
+    atteso(c.erroriRete().includes('X') && S.log.filter(l => /📡/.test(l.testo)).length === 1, 'tanti errori in 5 minuti: rosso con UNA riga di log');
+    return '3 errori: silenzio · 6 errori: una riga sola';
+  }},
+  {nome: 'Elenchi automatici: niente stablecoin', async fn() {
+    const st = BS.universi.stabile, casi = [[{simbolo: 'CASH', prezzo: 1}, true], [{simbolo: 'JupUSD', prezzo: 1.0}, true], [{simbolo: 'XYZ', prezzo: 1.001, ch24: 0.1}, true], [{simbolo: 'JUP', prezzo: 0.45, ch24: -3}, false], [{simbolo: 'SOL', prezzo: 140, ch24: 1}, false]];
+    casi.forEach(([t, a], i) => atteso(st(t) === a, 'caso ' + (i + 1) + ' (' + t.simbolo + ')'));
+    return casi.length + ' casi corretti';
+  }},
   {nome: 'Holm: stessa protezione di Bonferroni, meno severo dopo la prima', async fn() {
     const r = BS.lab.holm([0.001, 0.02, 0.04, 0.3], 0.05);
     atteso(r.passa.join() === 'true,false,false,false', 'Holm sbagliato: ' + r.passa.join());
