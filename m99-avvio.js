@@ -78,19 +78,21 @@ async function diagnosiSottofondo(rientro) {
   let inf; try { inf = await BS.nativo.info(); } catch (e) { return; }
   UI.V.nativoInfo = inf;
   if (rientro && infoPrima) {
+    const giri = +(localStorage.getItem('aitol_giriFatti') || 0) - (infoPrima.giri || 0), dur = +(localStorage.getItem('aitol_giroDurata') || 0);
     const nb = inf.battiti - infoPrima.battiti, ug = +(localStorage.getItem('aitol_giroServ') || 0), f = t => t ? new Date(t).toLocaleTimeString('it-IT', {hour: '2-digit', minute: '2-digit'}) : '—';
     const fuori = Date.now() - infoPrima.t;
     if (fuori > 5 * 60e3) {
       const atteso = Math.floor(fuori / (A.S.impostazioni.cicloSec * 1000));
       const esito = !inf.servizio && nb < atteso * 0.5 ? 'il servizio è stato CHIUSO da Android (impostazioni batteria del telefono)'
         : nb >= atteso * 0.5 && (!ug || Date.now() - ug > 10 * 60e3) ? 'il servizio era VIVO ma la pagina del bot era ferma'
+        : nb >= atteso * 0.5 && giri < atteso * 0.3 ? 'servizio e pagina vivi ma i giri si completavano raramente (pagina rallentata)'
         : nb < atteso * 0.5 ? 'il servizio batteva a rilento (Android lo ha rallentato)' : 'tutto regolare';
-      A.ctx.log(null, '🔋 diagnosi sottofondo: fuori ' + Math.round(fuori / 60e3) + ' min · battiti del servizio ' + nb + ' su ~' + atteso + ' attesi (ultimo ' + f(inf.ultimoBattito) + ') · ultimo giro della pagina ' + f(ug) + ' · servizio ora ' + (inf.servizio ? 'attivo' : 'NON attivo') + ' · ' + (inf.produttore || '') + ' → ' + esito, esito === 'tutto regolare' ? 'info' : 'avviso');
+      A.ctx.log(null, '🔋 diagnosi sottofondo: fuori ' + Math.round(fuori / 60e3) + ' min · battiti del servizio ' + nb + ' su ~' + atteso + ' attesi (ultimo ' + f(inf.ultimoBattito) + ') · chiamate alla pagina fino alle ' + f(ug) + ' · giri COMPLETATI ' + giri + ' (ultimo durato ' + Math.round(dur / 1000) + ' s)' + ' · servizio ora ' + (inf.servizio ? 'attivo' : 'NON attivo') + ' · ' + (inf.produttore || '') + ' → ' + esito, esito === 'tutto regolare' ? 'info' : 'avviso');
     }
   }
   if (!rientro && !infoPrima && inf.ultimoBattito && Date.now() - inf.ultimoBattito > 10 * 60e3)
     A.ctx.log(null, '🔋 diagnosi sottofondo: l\'app era stata CHIUSA del tutto · ultimo battito del servizio alle ' + new Date(inf.ultimoBattito).toLocaleTimeString('it-IT', {hour: '2-digit', minute: '2-digit'}) + ' · ' + (inf.produttore || '') + ' → Android ha chiuso AITOL (impostazioni batteria / avvio automatico del telefono)', 'avviso');
-  infoPrima = Object.assign({t: Date.now()}, inf);
+  infoPrima = Object.assign({t: Date.now(), giri: +(localStorage.getItem('aitol_giriFatti') || 0)}, inf);
 }
 document.addEventListener('visibilitychange', () => diagnosiSottofondo(document.visibilityState === 'visible'));
 function statoServizio() {
@@ -118,7 +120,8 @@ A.giroOra = async function () {
     await BS.universi.aggiorna(A.ctx, A.deps).catch(e => A.ctx.erroreRete('universi', e));
   }
   catch (e) { A.ctx.log(null, '❌ errore: ' + (e && e.message || e), 'avviso'); }
-  finally { occupato = false; ultimoGiroT = Date.now(); statoServizio(); UI.aggiorna(); if (UI.radarCampiona) UI.radarCampiona().then(() => {}, () => {}); }
+  finally { try { localStorage.setItem('aitol_giriFatti', String(+(localStorage.getItem('aitol_giriFatti') || 0) + 1)); localStorage.setItem('aitol_giroDurata', String(Date.now() - giroInizio)); } catch (e) {}
+    occupato = false; ultimoGiroT = Date.now(); statoServizio(); UI.aggiorna(); if (UI.radarCampiona) UI.radarCampiona().then(() => {}, () => {}); }
 };
 A.riavviaTimer = () => { clearInterval(A.timer); A.timer = setInterval(A.giroOra, A.S.impostazioni.cicloSec * 1000); };
 A.sostituisci = S => { A.S = S; collega(); A.salva(); UI.render(); A.giroOra(); };
