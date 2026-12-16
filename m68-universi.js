@@ -23,8 +23,8 @@ async function meme(tok) {
 // stablecoin (valgono ~1 $ e non si muovono): inutili da comprare per guadagnare
 const stabile = t => /^(USDC|USDT|USDS|PYUSD|USD1|USDE|USDG|FDUSD|DAI|EURC|CASH|JUPUSD|USDH|USX|UXD)$/i.test(t.simbolo) || /usd/i.test(t.simbolo) && t.prezzo > 0.97 && t.prezzo < 1.03 || (t.prezzo > 0.985 && t.prezzo < 1.015 && t.ch24 != null && Math.abs(t.ch24) < 0.6);
 function filtraAuto(lista, ora) {
-  const F = FILTRI.auto;
-  return lista.filter(t => !t.sus && t.verificato && t.liquidita >= F.liqMin && t.nato && ora - t.nato >= F.etaGiorni * 864e5 && t.mint !== BS.reale.USDC && !stabile(t)).slice(0, F.max);
+  const F = FILTRI.auto; lista = lista.filter(t => !BS.dex.tokenizzata(t));
+  return lista.filter(t => !t.sus && t.verificato && t.liquidita >= F.liqMin && t.nato && ora - t.nato >= F.etaGiorni * 864e5 && t.mint !== BS.reale.USDC && !stabile(t));
 }
 function filtraNate(lista, ora) {
   const F = FILTRI.nate;
@@ -44,9 +44,26 @@ async function aggiorna(ctx, deps) {
   for (const b of S.bots) {
     const tipo = b.universo.tipo; if (tipo !== 'auto' && tipo !== 'nate') continue;
     if (b.universo.aggiornato && now - b.universo.aggiornato < OGNI[tipo]) continue;
-    try { const L = tipo === 'auto' ? filtraAuto(await deps.tok.categoria('toporganicscore', '1h'), now) : filtraNate(await deps.tok.recenti(), now); sostituisciLista(ctx, b, L.map(voce)); ctx.okRete && ctx.okRete('elenchi Jupiter'); }
+    try {
+      let L = tipo === 'auto' ? filtraAuto(await deps.tok.categoria('toporganicscore', '1h'), now) : filtraNate(await deps.tok.recenti(), now).filter(t => !BS.dex.tokenizzata(t));
+      if (tipo === 'auto') {   // 🤖 solo token che esistono anche su Binance (candele Binance), come nella vecchia app
+        if (deps.fonte && deps.fonte.collega) await deps.fonte.collega(L.filter(t => !(S.binanceDi || {})[t.mint]), now);
+        L = L.filter(t => BS.dex.binanceDi(t.mint)).slice(0, FILTRI.auto.max);
+      }
+      sostituisciLista(ctx, b, L.map(voce)); ctx.okRete && ctx.okRete('elenchi Jupiter'); }
     catch (e) { b.universo.aggiornato = now - OGNI[tipo] + 5 * 60e3; ctx.erroreRete && ctx.erroreRete('elenchi Jupiter', e); }
     return;   // al massimo un elenco per giro
+  }
+  // coppie Binance dei token Solana delle liste (non nuove nate): nuovi subito, gli altri ricontrollati ogni 7 giorni
+  if (deps.fonte && deps.fonte.collega) {
+    const B = S.binanceDi = S.binanceDi || {}, viste = new Map();
+    S.bots.forEach(b => { if (b.universo.tipo !== 'nate') b.universo.lista.forEach(x => { if (x.mint && String(x.sym).startsWith('sol:')) viste.set(x.mint, {mint: x.mint, simbolo: x.nome}); }); });
+    const da = Array.from(viste.values()).filter(v => !B[v.mint] || now - B[v.mint].t > 7 * 864e5).slice(0, 30);
+    if (da.length) {
+      try { await deps.fonte.collega(da, now); ctx.okRete && ctx.okRete('Binance · elenco coppie');
+        da.forEach(v => { const m = B[v.mint]; if (m) ctx.log(null, m.s ? '🔗 ' + v.simbolo + ': candele da Binance (' + m.s + '), acquisto su Jupiter' : '⏭ ' + v.simbolo + ': non è su Binance, esclusa dai bot (GeckoTerminal solo per le nuove nate)', 'info'); }); }
+      catch (e) { ctx.erroreRete && ctx.erroreRete('Binance · elenco coppie', e); }
+    }
   }
   // semafori: al massimo 1 crypto per giro, prima quelle mai controllate
   const mints = new Set(); S.bots.forEach(b => b.universo.lista.concat(b.posizioni).forEach(x => { if (x.mint && String(x.sym).startsWith('sol:')) mints.add(x.mint); }));
@@ -62,6 +79,11 @@ function vietato(S, bot, it) {
   if (bot.modo === 'reale' && !it.mint) return 'in reale si compra solo tramite indirizzo (mint): ' + it.nome + ' non ne ha';
   if (bot.modo === 'reale' && !Number.isInteger(it.dec)) return 'decimali di ' + it.nome + ' sconosciuti';
   if (!String(it.sym).startsWith('sol:')) return null;
+  if (bot.universo.tipo !== 'nate') {   // fuori dalle nuove nate: solo token con coppia Binance (GeckoTerminal solo per le nuove nate)
+    const m = (S.binanceDi || {})[it.mint];
+    if (!m) return it.nome + ': cerco la coppia su Binance';
+    if (!m.s) return it.nome + ': non è su Binance, la salto (GeckoTerminal solo per le nuove nate)';
+  }
   const s = (S.semafori || {})[it.mint];
   if (!s) return 'semaforo anti-truffa di ' + it.nome + ' non ancora controllato';
   if (s.livello === 'rosso') return '🔴 ' + it.nome + ' bloccata dal semaforo anti-truffa';

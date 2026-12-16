@@ -33,7 +33,7 @@ UI.radarSezione = function () {
   const cont = () => '<div class="bs-cs"><button class="bs-c' + (V.tab === 'g' ? ' on' : '') + '" data-az="rdTab" data-v="g">GUADAGNO</button><button class="bs-c' + (V.tab === 'c' ? ' on' : '') + '" data-az="rdTab" data-v="c">CRYPTO</button></div>' + (V.tab === 'g' ? guadagnoHtml() : cryptoHtml());
   return '<div id="radarpan">' + UI.sez('radar', '▌RADAR', '', cont, false, 'bs-hhsez') + '</div>';
 };
-UI.dopo.push(() => { if (UI.V.pag !== 'bot' || !UI.aperta('radar', false)) return; if (UI.V.radar.tab === 'g') disegnaG(); else disegnaC(); });
+UI.dopo.push(() => { if (UI.V.pag !== 'strategie' || !UI.aperta('radar', false)) return; if (UI.V.radar.tab === 'g') disegnaG(); else disegnaC(); });
 
 // ================= GUADAGNO =================
 function serie() {
@@ -113,7 +113,7 @@ function dati(sym, tf) {
   if (!c || !c.carico) {
     RC[k] = Object.assign(c || {}, {carico: true});
     BS.app.fonte.candele(sym, tf, 620).then(K => { RC[k] = {t: Date.now(), k: K}; }, e => { RC[k] = {t: Date.now(), err: String(e && e.message || e)}; })
-      .then(() => { if (UI.V.pag === 'bot' && UI.V.radar.tab === 'c' && UI.V.radar.sym === sym) UI.aggiorna(); });
+      .then(() => { if (UI.V.pag === 'strategie' && UI.V.radar.tab === 'c' && UI.V.radar.sym === sym) UI.aggiorna(); });
   }
   return c && (c.k || c.err) ? c : null;
 }
@@ -142,7 +142,7 @@ function cryptoHtml() {
   const d = dati(V.sym, V.tf), K = d && d.k ? d.k : null, px = BS.app.prezzi[V.sym] || (K && K.length ? K[K.length - 1].c : null);
   let v24 = null; if (K && K.length && px) { const t = K[K.length - 1].ct - 864e5, k0 = K.find(k => k.ct >= t); if (k0 && BS.TF[V.tf] < 864e5) v24 = (px / k0.o - 1) * 100; else if (K.length > 1) v24 = (px / K[K.length - 2].c - 1) * 100; }
   const R = corse(V.sym);
-  return '<div class="bs-cs">' + L.map(x => '<button class="bs-c' + (x.sym === V.sym ? ' on' : '') + '" data-az="rdSym" data-v="' + h(x.sym) + '"><i class="bs-cd' + (x.pos ? ' pos' : x.lim ? ' lim' : '') + '"></i>' + h(x.nome) + '</button>').join('') + '</div>' +
+  return '<div class="bs-cs">' + L.map(x => '<button class="bs-c' + (x.sym === V.sym ? ' on' : '') + '" data-az="rdSym" data-v="' + h(x.sym) + '"><i class="bs-cd' + (x.pos ? ' pos' : x.lim ? ' lim' : '') + '"></i>' + (String(x.sym).startsWith('sol:') ? '◎ ' : '') + h(x.nome) + '</button>').join('') + '</div>' +
     '<div class="bs-px"><b>' + h(u.nome(V.sym)) + ' ' + (px ? u.prezzo(px) : '—') + '</b>' + (v24 == null ? '' : '<span class="' + (v24 >= 0 ? 'up' : 'dn') + '">' + u.pct(v24) + ' 24h</span>') + '<span style="flex:1"></span>' + UI.qm('Grafico a candele della crypto scelta. Fasce verdi = supporti, rosse = resistenze, con la solidità (0-100); in grigio i livelli VECCHI trovati più indietro nella storia, con la loro età. Con LIVELLI BOT vedi ingresso (ENT), stop (SL), obiettivo (TP) e ordini limite (LIM) dei tuoi bot. Le zone sono calcolate con lo stesso codice dei bot. Pallino verde = posizione aperta, arancio = ordine limite.') + '</div>' +
     '<div class="bs-cs">' + BS.TF_ELENCO.map(t => '<button class="bs-c' + (V.tf === t ? ' on' : '') + '" data-az="rdTf" data-v="' + t + '">' + t + '</button>').join('') + '</div>' +
     '<div class="bs-cs"><button class="bs-c' + (V.sr ? ' on' : '') + '" data-az="rdTg" data-v="sr">SUPPORTI/RESIST.</button><button class="bs-c' + (V.lv ? ' on' : '') + '" data-az="rdTg" data-v="lv">LIVELLI BOT</button><span style="flex:1"></span>' +

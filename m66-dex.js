@@ -6,6 +6,20 @@
 'use strict';
 const u = BS.u, GT = 'https://api.geckoterminal.com/api/v2/networks/solana', JT = 'https://api.jup.ag/tokens/v2';
 const GT_TF = {'5m': ['minute', 5], '15m': ['minute', 15], '1h': ['hour', 1], '4h': ['hour', 4], '1d': ['day', 1]};
+// GeckoTerminal non ha 30m e 2h: si costruiscono unendo due candele consecutive da 15m / 1h (apertura della prima, chiusura della seconda)
+const GT_AGG = {'30m': '15m', '2h': '1h'};
+const DEX_TF = Object.assign({}, GT_TF, GT_AGG);
+function unisci(L, tf) {
+  const ms = BS.TF[tf], G = new Map();
+  for (const k of L) { const t = Math.floor(k.t / ms) * ms, g = G.get(t);
+    if (!g) G.set(t, {t, o: k.o, h: k.h, l: k.l, c: k.c, v: k.v, ct: t + ms - 1, n: 1}); else { g.h = Math.max(g.h, k.h); g.l = Math.min(g.l, k.l); g.c = k.c; g.v += k.v; g.n++; } }
+  return Array.from(G.values()).filter(g => g.n === 2).map(({n, ...k}) => k).sort((a, b) => a.t - b.t);   // solo candele complete
+}
+// token Solana che esistono anche su Binance: candele da Binance (stesso asset, controllato col prezzo), acquisto sempre su Jupiter per mint
+const ALIAS = {WBTC: 'BTC', CBBTC: 'BTC', WETH: 'ETH', WSOL: 'SOL'};
+// azioni tokenizzate e quote di società: non sono crypto
+const tokenizzata = t => /^[A-Z]{1,6}x$/.test(String(t.simbolo || '')) || /\b(xstock|tokenized|prestock|pre-ipo)\b/i.test(String(t.nome || '') + ' ' + (t.tags || []).join(' ')) ||
+  ['OPENAI', 'ANTHROPIC', 'SPCX', 'SPACEX', 'XAI', 'STRIPE', 'DATABRICKS', 'NEURALINK', 'ANTHRO'].includes(String(t.simbolo || '').toUpperCase());
 function coda(pausaMs) { let ult = 0, cat = Promise.resolve(); return f => (cat = cat.then(async () => { const w = ult + pausaMs - Date.now(); if (w > 0) await u.dorme(w); ult = Date.now(); return f(); })); }
 
 function creaJupTokens({fetchFn = (...a) => globalThis.fetch(...a), chiave = () => ''} = {}) {
@@ -37,6 +51,7 @@ function creaGecko({fetchFn = (...a) => globalThis.fetch(...a), ora = Date.now} 
     pool[mint] = {t: ora(), p: L[0].id}; return L[0].id;
   }
   async function candele(mint, tf, n = 300) {
+    if (GT_AGG[tf]) return unisci(await candele(mint, GT_AGG[tf], Math.min(1000, n * 2 + 2)), tf).slice(-n);
     const T = GT_TF[tf]; if (!T) throw new Error('timeframe ' + tf + ' non disponibile per le candele DEX (usa 5m, 15m, 1h, 4h o 1d)');
     const ms = BS.TF[tf], now = ora(), key = mint + '|' + tf + '|' + n, h = KC[key], attesa = Math.floor(now / ms) * ms - ms;
     if (h && h.length && h[h.length - 1].t >= attesa) return h;
@@ -47,6 +62,7 @@ function creaGecko({fetchFn = (...a) => globalThis.fetch(...a), ora = Date.now} 
     return L;
   }
   async function storia(mint, tf, n = 3000) {   // più pagine all'indietro (before_timestamp), solo per il Lab
+    if (GT_AGG[tf]) return unisci(await storia(mint, GT_AGG[tf], n * 2 + 2), tf).slice(-n);
     const T = GT_TF[tf]; if (!T) throw new Error('timeframe ' + tf + ' non disponibile per le candele DEX');
     const ms = BS.TF[tf], now = ora(), p = await poolPrincipale(mint); let prima = null, tutte = [];
     for (let k = 0; k < Math.ceil(n / 1000); k++) {
@@ -65,11 +81,26 @@ function creaGecko({fetchFn = (...a) => globalThis.fetch(...a), ora = Date.now} 
 }
 
 // fonte unica per motore e grafica: stessa interfaccia della fonte Binance
+// MAPPA: mint → {s: 'JUPUSDT' | null, t}. Sta nello stato (S.binanceDi): m99 la collega all'avvio.
+const binanceDi = mint => { const m = (BS.dex.MAPPA || {})[mint]; return m && m.s ? m.s : null; };
 function creaFonte({binance, gecko, jup}) {
   return {
     ora: binance.ora, sincOra: binance.sincOra, offset: binance.offset, btc24h: binance.btc24h, elencoSimboli: binance.elencoSimboli,
-    async candele(sym, tf, n) { return String(sym).startsWith('sol:') ? gecko.candele(sym.slice(4), tf, n) : binance.candele(sym, tf, n); },
-    async storia(sym, tf, n) { return String(sym).startsWith('sol:') ? gecko.storia(sym.slice(4), tf, Math.min(n, 3000)) : binance.storia(sym, tf, n); },
+    // token Solana con coppia Binance → candele Binance; gli altri (nuove nate) → GeckoTerminal
+    async candele(sym, tf, n) { if (!String(sym).startsWith('sol:')) return binance.candele(sym, tf, n); const b = binanceDi(sym.slice(4)); return b ? binance.candele(b, tf, n) : gecko.candele(sym.slice(4), tf, n); },
+    async storia(sym, tf, n) { if (!String(sym).startsWith('sol:')) return binance.storia(sym, tf, n); const b = binanceDi(sym.slice(4)); return b ? binance.storia(b, tf, n) : gecko.storia(sym.slice(4), tf, Math.min(n, 3000)); },
+    // cerca la coppia Binance di ogni token: simbolo (o alias) + USDT e prezzo uguale a quello di Jupiter entro il 3% (evita omonimi)
+    async collega(voci, ora) {
+      const M = BS.dex.MAPPA, lista = await binance.elencoSimboli(), per = new Map(lista.map(x => [x.nome, x])), da = voci.filter(v => v && v.mint);
+      if (!da.length) return M;
+      const pj = await jup.prezzi(da.map(v => v.mint));
+      for (const v of da) {
+        const sim = String(v.simbolo || v.nome || '').toUpperCase(), x = per.get(ALIAS[sim] || sim), p = pj[v.mint] || v.prezzo;
+        if (!p) continue;   // senza prezzo Jupiter non si può controllare: si riprova al prossimo giro
+        M[v.mint] = {s: x && Math.abs(x.prezzo / p - 1) < 0.03 && !tokenizzata(v) ? x.sym : null, t: ora};
+      }
+      return M;
+    },
     async prezzi(syms) {
       const bn = syms.filter(s => !String(s).startsWith('sol:')), dx = syms.filter(s => String(s).startsWith('sol:')), out = {};
       if (bn.length) Object.assign(out, await binance.prezzi(bn));
@@ -78,5 +109,5 @@ function creaFonte({binance, gecko, jup}) {
     }
   };
 }
-BS.dex = {creaJupTokens, creaGecko, creaFonte, GT_TF};
+BS.dex = {creaJupTokens, creaGecko, creaFonte, GT_TF, DEX_TF, unisci, tokenizzata, binanceDi, MAPPA: {}};
 })(globalThis.BS = globalThis.BS || {});

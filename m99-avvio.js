@@ -20,7 +20,8 @@ const chiaveJup = () => I().reale.jupKey;
 const tok = BS.dex.creaJupTokens({chiave: chiaveJup}), jup = BS.reale.creaJupiter({chiave: chiaveJup}), gecko = BS.dex.creaGecko({ora: () => binance.ora()});
 const binance = BS.dati.creaFonteBinance();
 const fonte = BS.dex.creaFonte({binance, gecko, jup: tok});
-A.fonte = fonte; A.deps = {tok, jup, rpc};
+A.S.binanceDi = A.S.binanceDi || {}; BS.dex.MAPPA = A.S.binanceDi;   // token Solana → coppia Binance (salvata nello stato)
+A.fonte = fonte; A.deps = {tok, jup, rpc, fonte};
 // ultimi prezzi visti (solo per la grafica: ordini limite, grafico crypto)
 const prezziVeri = fonte.prezzi; fonte.prezzi = async syms => { const p = await prezziVeri(syms); Object.assign(A.prezzi, p); return p; };
 

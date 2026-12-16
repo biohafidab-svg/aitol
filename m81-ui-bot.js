@@ -131,6 +131,9 @@ function salute(b) {
   const err = erroriBot(b);
   if (err.length) return '<span class="dn">🔴</span> ' + h(err.join(', ') + ' non raggiungibile') + ' <span class="mut">· dettagli nella 🔔</span>';
   if (b.blocco && b.blocco !== 'bot spento') return '🟠 ' + h(b.blocco);
+  const L = b.universo.lista, mot = L.map(x => BS.universi.vietato(BS.app.S, b, x)), ok = mot.filter(m => !m).length;
+  if (L.length && !ok) return '<span class="dn">⚠️</span> nessuna crypto analizzabile (' + L.length + ' su ' + L.length + ' escluse) · es. ' + h(mot[0]);
+  if (L.length && ok < L.length) return '🟢 analizza ' + ok + ' crypto su ' + L.length + ' <span class="mut">· ' + (L.length - ok) + ' escluse (vedi log)</span>';
   return '🟢 nessun problema rilevato';
 }
 function dettagli(b) {

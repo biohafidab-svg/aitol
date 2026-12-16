@@ -414,5 +414,35 @@ P.push(
     atteso(o.bots[0].saltatiOggi && o.bots[0].saltatiOggi.c['posizioni massime'] === 1, 'segnali saltati non contati');
     return 'salita +4% · discesa −2% · riepilogo · nessuna chiave';
   }}
+,
+  {nome: 'Fonti: token Solana con coppia Binance → candele Binance (prezzo controllato); senza Binance esclusi tranne le nuove nate; 30m e 2h costruite per GeckoTerminal; azioni tokenizzate escluse', async fn() {
+    const vecchia = BS.dex.MAPPA; BS.dex.MAPPA = {};
+    try {
+      const chiam = [], binance = {elencoSimboli: async () => [{sym: 'JUPUSDT', nome: 'JUP', prezzo: 0.50}, {sym: 'BTCUSDT', nome: 'BTC', prezzo: 90000}, {sym: 'PEPEUSDT', nome: 'PEPE', prezzo: 0.00001}],
+        candele: async (s, tf, n) => { chiam.push('B:' + s + ':' + tf); return []; }, storia: async s => { chiam.push('BS:' + s); return []; }};
+      const gecko = {candele: async (m, tf) => { chiam.push('G:' + m + ':' + tf); return []; }, storia: async () => []};
+      const jup = {prezzi: async () => ({mJ: 0.505, mW: 90500, mP: 0.004, mN: 150})};
+      const F = BS.dex.creaFonte({binance, gecko, jup});
+      await F.collega([{mint: 'mJ', simbolo: 'JUP'}, {mint: 'mW', simbolo: 'WBTC'}, {mint: 'mP', simbolo: 'PEPE'}, {mint: 'mN', simbolo: 'NVDAx'}], 1);
+      const M = BS.dex.MAPPA;
+      atteso(M.mJ.s === 'JUPUSDT' && M.mW.s === 'BTCUSDT', 'JUP o WBTC non collegati');
+      atteso(M.mP.s === null, 'PEPE omonimo con prezzo diverso collegato per errore');
+      atteso(M.mN.s === null, 'azione tokenizzata collegata');
+      await F.candele('sol:mJ', '2h'); await F.candele('sol:mX', '1h');
+      atteso(chiam[0] === 'B:JUPUSDT:2h' && chiam[1] === 'G:mX:1h', 'fonte delle candele sbagliata: ' + chiam.join(' '));
+      const S = BS.stato.nuovoStato(0); S.binanceDi = M; S.semafori = {mJ: {livello: 'verde', t: 1}, mP: {livello: 'verde', t: 1}};
+      const b = BS.config.nuovoBot({universo: 'mia'}); b.modo = 'sim';
+      atteso(!BS.universi.vietato(S, b, {sym: 'sol:mJ', nome: 'JUP', mint: 'mJ', dec: 6}), 'JUP con Binance vietata');
+      atteso(/non è su Binance/.test(BS.universi.vietato(S, b, {sym: 'sol:mP', nome: 'PEPE', mint: 'mP', dec: 6})), 'token senza Binance non escluso');
+      const bn = BS.config.nuovoBot({universo: 'nate'}); bn.modo = 'sim';
+      atteso(!BS.universi.vietato(S, bn, {sym: 'sol:mP', nome: 'PEPE', mint: 'mP', dec: 6}), 'nuova nata esclusa per Binance');
+    } finally { BS.dex.MAPPA = vecchia; }
+    const H = 3600e3, uno = Array.from({length: 6}, (_, i) => ({t: i * H, o: 10 + i, h: 12 + i, l: 9 + i, c: 11 + i, v: 1, ct: i * H + H - 1}));
+    const due = BS.dex.unisci(uno, '2h');
+    atteso(due.length === 3 && due[0].o === 10 && due[0].c === 12 && due[0].h === 13 && due[0].l === 9 && due[0].v === 2 && due[0].ct === 2 * H - 1, 'candela 2h costruita male: ' + JSON.stringify(due[0]));
+    atteso(BS.dex.unisci(uno.slice(0, 5), '2h').length === 2, 'candela 2h incompleta tenuta');
+    atteso(BS.dex.tokenizzata({simbolo: 'GLDx'}) && BS.dex.tokenizzata({simbolo: 'OPENAI'}) && !BS.dex.tokenizzata({simbolo: 'JUP'}) && !BS.dex.tokenizzata({simbolo: 'BONK'}), 'riconoscimento tokenizzate');
+    return 'JUP e WBTC → Binance · omonimo e tokenizzata esclusi · nuove nate su Gecko · 2h costruita';
+  }}
 );
 })(globalThis.BS = globalThis.BS || {});
