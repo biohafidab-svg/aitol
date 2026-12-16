@@ -53,8 +53,9 @@ function nuovoBot(o = {}) {
     soldi: {budget, importoModo: 'fisso', importo: liv.importo, rischioPct: 1, posMax: liv.posMax, frenoUsd: u.r6(budget * liv.frenoPct / 100), vendiAlFreno: false, livello: o.livello || 'normale'},
     uscite: {
       stop: {modo: 'strategia', pct: 3}, obiettivo: {modo: 'strategia', pct: 4},
-      pareggio: {attivo: true, attivaPct: 1.5, livelloPct: 0.3},
-      trailing: {attivo: true, attivaPct: 3, distPct: 1.5},
+      prot: 'atr',   // pareggio e trailing in ATR (si adattano alla volatilità) oppure 'pct'
+      pareggio: {attivo: true, attivaPct: 1.5, livelloPct: 0.5, attivaAtr: 1},
+      trailing: {attivo: true, attivaPct: 3, distPct: 1.5, attivaAtr: 2, distAtr: 1.5},
       scadenzaCandele: 48, regola: true, cooldownCandele: 3
     },
     pnl: 0, nOp: 0, vinte: 0, creato: o.ora || 0,
@@ -85,6 +86,8 @@ function controllaBot(b) {
   if (U.obiettivo.modo === 'pct' && !(u.num(U.obiettivo.pct) && U.obiettivo.pct > 0 && U.obiettivo.pct <= 500)) e.push('obiettivo % deve essere > 0');
   if (U.pareggio.attivo && !(U.pareggio.livelloPct >= 0 && U.pareggio.livelloPct < U.pareggio.attivaPct)) e.push('pareggio: il livello dello stop deve essere sotto la soglia che lo attiva');
   if (U.trailing.attivo && !(U.trailing.distPct > 0 && U.trailing.attivaPct > 0)) e.push('trailing: soglia e distanza devono essere > 0');
+  if (U.prot === 'atr' && U.pareggio.attivo && !(U.pareggio.attivaAtr >= 0.3 && U.pareggio.attivaAtr <= 10)) e.push('pareggio: soglia tra 0,3 e 10 ATR');
+  if (U.prot === 'atr' && U.trailing.attivo && !(U.trailing.attivaAtr >= 0.5 && U.trailing.attivaAtr <= 20 && U.trailing.distAtr >= 0.3 && U.trailing.distAtr <= 10)) e.push('trailing: soglia 0,5–20 ATR, distanza 0,3–10 ATR');
   if (!(Number.isInteger(U.scadenzaCandele) && U.scadenzaCandele >= 0)) e.push('tempo massimo: intero ≥ 0 (0 = spento)');
   if (!b.universo.lista.length && !(BS.UNIVERSI[b.universo.tipo] || {}).dex) e.push('nessuna crypto nell\'universo');
   if (b.modo === 'reale') {

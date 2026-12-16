@@ -93,7 +93,8 @@ function apriPosizione(ctx, bot, ord, fill, firma) {
   }
   const pos = {id: ctx.S.seq++, sym: ord.sym, nome: ord.nome, mint: p.mint || null, dec: ord.dec, qtyRaw: fill.qtyRaw || null, tf: ord.tf || bot.tf, strategia: p.strategia || bot.strategia, via: bot.strategia === 'opportunista' ? 'opportunista' : null, qty: fill.qty, entry: fill.prezzo, costo: fill.costo,
     t: ctx.ora(), tCandela: p.tCandela, lastCandleT: p.tCandela, stop: lv.stop, stop0: lv.stop, obiettivo: lv.obiettivo, high: fill.prezzo, candele: 0,
-    pareggioFatto: false, trailingAttivo: false, ultimo: fill.prezzo, firma: firma || null, motivo: p.motivo || ''};
+    pareggioFatto: false, trailingAttivo: false, ultimo: fill.prezzo, firma: firma || null, motivo: p.motivo || '',
+    atr0: p.atr > 0 ? p.atr : null, costoPct: 2 * ((ctx.S.impostazioni.costi.feePct || 0) + (ctx.S.impostazioni.costi.slipPct || 0))};
   bot.posizioni.push(pos);
   ctx.log(bot, '🟢 comprato ' + pos.nome + ' a ' + u.prezzo(pos.entry) + ' · ' + u.usd(pos.costo) + ' · stop ' + u.prezzo(pos.stop) + ' · obiettivo ' + u.prezzo(pos.obiettivo) + (pos.motivo ? ' · ' + pos.motivo : ''), 'compra');
   return pos;

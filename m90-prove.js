@@ -83,7 +83,7 @@ const PROVE = [
     return 'salito ' + saliti + ' volte, sceso 0';
   }},
   {nome: 'Pareggio: a +1,5% lo stop sale a +0,3%', async fn() {
-    const b = BS.config.nuovoBot(); b.uscite.trailing.attivo = false;
+    const b = BS.config.nuovoBot(); b.uscite.prot = 'pct'; b.uscite.pareggio.livelloPct = 0.3; b.uscite.trailing.attivo = false;
     const pos = {entry: 100, stop: 97, obiettivo: 110, high: 100};
     BS.uscite.suPrezzo(pos, 101.4, b.uscite); atteso(pos.stop === 97, 'a +1,4% non deve muoversi');
     BS.uscite.suPrezzo(pos, 101.5, b.uscite); atteso(Math.abs(pos.stop - 100.3) < 1e-9 && pos.pareggioFatto, 'atteso stop 100,3, ottenuto ' + pos.stop);
@@ -261,7 +261,7 @@ const PROVE = [
     return r.avviso;
   }},
   {nome: 'Controllo impostazioni del bot: valori assurdi rifiutati', async fn() {
-    const b = BS.config.nuovoBot(); b.soldi.importo = 500; b.uscite.pareggio.livelloPct = 2; b.uscite.pareggio.attivaPct = 1;
+    const b = BS.config.nuovoBot(); b.uscite.prot = 'pct'; b.soldi.importo = 500; b.uscite.pareggio.livelloPct = 2; b.uscite.pareggio.attivaPct = 1;
     const e = BS.config.controllaBot(b);
     atteso(e.length >= 2, 'attesi almeno 2 errori, trovati: ' + e.join('; '));
     return e.join(' · ');

@@ -272,6 +272,21 @@ P.push(
     casi.forEach(([t, a], i) => atteso(st(t) === a, 'caso ' + (i + 1) + ' (' + t.simbolo + ')'));
     return casi.length + ' casi corretti';
   }},
+  {nome: 'Livelli di buon senso: obiettivo al massimo 5 ATR, stop oltre 3 ATR = segnale scartato', async fn() {
+    const U = BS.config.nuovoBot().uscite, L = BS.uscite.livelliIniziali;
+    const a = L(U, {livelli: {tipo: 'prezzo', stop: 98, obiettivo: 300}}, 100, 1);
+    atteso(a && Math.abs(a.obiettivo - 105) < 1e-9, 'obiettivo +200% non riportato a 5 ATR');
+    atteso(L(U, {livelli: {tipo: 'prezzo', stop: 85, obiettivo: 104}}, 100, 1) === null, 'stop a 15 ATR accettato');
+    return 'obiettivo 300 → 105 · stop troppo lontano scartato';
+  }},
+  {nome: 'Protezioni in ATR: il pareggio copre i costi; il trailing segue il massimo alla distanza in ATR; lo stop sale soltanto', async fn() {
+    const U = BS.config.nuovoBot().uscite, pos = {entry: 100, stop: 97, obiettivo: 1e9, high: 100, atr0: 2, costoPct: 0.4, pareggioFatto: false, trailingAttivo: false};
+    BS.uscite.aggiorna(pos, 101.9, U); atteso(pos.stop === 97, 'sotto 1 ATR non deve muoversi');
+    BS.uscite.aggiorna(pos, 102, U); atteso(Math.abs(pos.stop - 100.45) < 1e-9 && pos.pareggioFatto, 'pareggio: atteso stop 100,45 (ingresso + costi 0,4% + 0,05%), ottenuto ' + pos.stop);
+    BS.uscite.aggiorna(pos, 106, U); atteso(Math.abs(pos.stop - 103) < 1e-9 && pos.trailingAttivo, 'trailing: atteso 106 − 1,5×2 = 103, ottenuto ' + pos.stop);
+    BS.uscite.aggiorna(pos, 104, U); atteso(pos.stop === 103, 'lo stop è sceso');
+    return 'pareggio a 100,45 · trailing a 103 · non scende';
+  }},
   {nome: 'Holm: stessa protezione di Bonferroni, meno severo dopo la prima', async fn() {
     const r = BS.lab.holm([0.001, 0.02, 0.04, 0.3], 0.05);
     atteso(r.passa.join() === 'true,false,false,false', 'Holm sbagliato: ' + r.passa.join());

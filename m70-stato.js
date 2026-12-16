@@ -17,6 +17,8 @@ function completa(S) {
   S.impostazioni.telefono = Object.assign(BS.impostazioniBase().telefono, S.impostazioni.telefono);
   if (!Array.isArray(S.impostazioni.strategieSpente)) S.impostazioni.strategieSpente = [];
   if (S.impostazioni.labAuto === undefined) S.impostazioni.labAuto = true;
+  (S.bots || []).forEach(b => { if (b.uscite && b.uscite.prot === undefined) { const N = BS.config.nuovoBot().uscite; b.uscite.prot = b.modo === 'reale' ? 'pct' : 'atr';
+      Object.assign(b.uscite.pareggio, {attivaAtr: N.pareggio.attivaAtr}, b.uscite.pareggio); Object.assign(b.uscite.trailing, {attivaAtr: N.trailing.attivaAtr, distAtr: N.trailing.distAtr}, b.uscite.trailing); } });
   (S.bots || []).forEach(b => { if (b.ordine && b.ordine.scadenzaOre === undefined) { b.ordine.scadenzaOre = 4; delete b.ordine.scadenzaCandele; } if (!b.opp) b.opp = {tfs: ['15m', '1h', '4h']}; });
   if (!S.impostazioni.aspetto || typeof S.impostazioni.aspetto !== 'object') S.impostazioni.aspetto = {};
   if (!Array.isArray(S.impostazioni.iniettate)) S.impostazioni.iniettate = [];

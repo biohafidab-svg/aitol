@@ -43,7 +43,7 @@ function provaRapida(c, o) {
     }
     const fill = base * (1 + slip), lv = BS.uscite.livelliIniziali(U, sig, fill, A.atr); if (!lv) continue;
     const ss = sig.strategia || o.strategia, pp = sig.strategia ? S.parametri(ss, (S.mod || {})[ss]) : o.param;   // 🧭 esce con la strategia scelta
-    const pos = {entry: fill, stop: lv.stop, obiettivo: lv.obiettivo, high: fill, candele: 0, pareggioFatto: false, trailingAttivo: false};
+    const pos = {entry: fill, stop: lv.stop, obiettivo: lv.obiettivo, high: fill, candele: 0, pareggioFatto: false, trailingAttivo: false, atr0: A.atr, costoPct: 2 * (o.costi.feePct + o.costi.slipPct)};
     let ex = null, motivo = '', jx = -1;
     for (let j = j0; j < n; j++) {
       const r = BS.uscite.suCandela(pos, c[j], U, j === j0 && soloBasso);
