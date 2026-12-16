@@ -17,6 +17,9 @@ function completa(S) {
   S.impostazioni.telefono = Object.assign(BS.impostazioniBase().telefono, S.impostazioni.telefono);
   if (!Array.isArray(S.impostazioni.strategieSpente)) S.impostazioni.strategieSpente = [];
   if (S.impostazioni.labAuto === undefined) S.impostazioni.labAuto = true;
+  // posizioni aperte prima dei limiti: obiettivo al massimo 2 volte il rischio iniziale (non c'è l'ATR salvato)
+  (S.bots || []).forEach(b => (b.posizioni || []).forEach(p => { if (p.obCorretto) return; p.obCorretto = true;
+    const r = p.entry - (p.stop0 || p.stop); if (r > 0 && p.obiettivo > p.entry + 2 * r) p.obiettivo = p.entry + 2 * r; }));
   (S.bots || []).forEach(b => { if (b.uscite && b.uscite.prot === undefined) { const N = BS.config.nuovoBot().uscite; b.uscite.prot = b.modo === 'reale' ? 'pct' : 'atr';
       Object.assign(b.uscite.pareggio, {attivaAtr: N.pareggio.attivaAtr}, b.uscite.pareggio); Object.assign(b.uscite.trailing, {attivaAtr: N.trailing.attivaAtr, distAtr: N.trailing.distAtr}, b.uscite.trailing); } });
   (S.bots || []).forEach(b => { if (b.ordine && b.ordine.scadenzaOre === undefined) { b.ordine.scadenzaOre = 4; delete b.ordine.scadenzaCandele; } if (!b.opp) b.opp = {tfs: ['15m', '1h', '4h']}; });
