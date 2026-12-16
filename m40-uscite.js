@@ -42,6 +42,7 @@ function aggiorna(pos, alto, U) {
       const s = pos.high - (U.trailing.distAtr || 1.5) * pos.atr0;
       if (s > pos.stop) { pos.stop = s; pos.trailingAttivo = true; }
     }
+    if (pos.trailingAttivo && U.trailing.libero) pos.obLibero = true;   // obiettivo libero: da qui decide solo il trailing
     return;
   }
   const gain = (pos.high / pos.entry - 1) * 100 + 1e-9;   // 1e-9: evita che +1,5% diventi 1,4999999 per gli arrotondamenti
@@ -53,13 +54,14 @@ function aggiorna(pos, alto, U) {
     const s = pos.high * (1 - U.trailing.distPct / 100);
     if (s > pos.stop) { pos.stop = s; pos.trailingAttivo = true; }
   }
+  if (pos.trailingAttivo && U.trailing.libero) pos.obLibero = true;
 }
 // candela chiusa dopo l'ingresso. soloBasso = candela in cui è avvenuto l'acquisto con limite: il massimo può essere PRIMA dell'acquisto,
 // quindi conta solo il minimo (per lo stop) e la chiusura (per le protezioni) → caso peggiore (revisione 1, punto 6)
 function suCandela(pos, k, U, soloBasso) {
   if (u.num(k.l)) pos.minP = Math.min(pos.minP || pos.entry, k.l);   // per la diagnosi: quanto è sceso al massimo
   if (k.l <= pos.stop) return {motivo: motivoStop(pos), px: Math.min(pos.stop, k.o)};
-  if (!soloBasso && k.h >= pos.obiettivo) return {motivo: 'obiettivo', px: Math.max(pos.obiettivo, k.o)};
+  if (!soloBasso && !pos.obLibero && k.h >= pos.obiettivo) return {motivo: 'obiettivo', px: Math.max(pos.obiettivo, k.o)};
   aggiorna(pos, soloBasso ? k.c : k.h, U);
   return null;
 }
@@ -68,7 +70,7 @@ function suPrezzo(pos, p, U) {
   if (!(p > 0)) return null;
   pos.minP = Math.min(pos.minP || pos.entry, p);
   if (p <= pos.stop) return {motivo: motivoStop(pos), px: p};
-  if (p >= pos.obiettivo) return {motivo: 'obiettivo', px: p};
+  if (!pos.obLibero && p >= pos.obiettivo) return {motivo: 'obiettivo', px: p};
   aggiorna(pos, p, U);
   return null;
 }

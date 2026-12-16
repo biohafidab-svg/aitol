@@ -444,5 +444,17 @@ P.push(
     atteso(BS.dex.tokenizzata({simbolo: 'GLDx'}) && BS.dex.tokenizzata({simbolo: 'OPENAI'}) && !BS.dex.tokenizzata({simbolo: 'JUP'}) && !BS.dex.tokenizzata({simbolo: 'BONK'}), 'riconoscimento tokenizzate');
     return 'JUP e WBTC → Binance · omonimo e tokenizzata esclusi · nuove nate su Gecko · 2h costruita';
   }}
+,
+  {nome: 'Obiettivo libero col trailing: in un trend la posizione non chiude all\'obiettivo, esce solo col trailing; senza l\'interruttore chiude all\'obiettivo', async fn() {
+    const U = BS.config.nuovoBot().uscite, mk = () => ({entry: 100, stop: 97, obiettivo: 110, high: 100, atr0: 2, costoPct: 0.4, candele: 0, pareggioFatto: false, trailingAttivo: false});
+    const pos = mk(); let r = null;
+    for (const p of [104, 108, 112, 118, 116, 122]) { r = BS.uscite.suPrezzo(pos, p, U); if (r) break; }
+    atteso(!r && pos.obLibero && Math.abs(pos.stop - 119) < 1e-9, 'col trailing doveva restare aperta oltre 110 (stop 122 − 3 = 119), ottenuto ' + JSON.stringify(r) + ' stop ' + pos.stop);
+    r = BS.uscite.suPrezzo(pos, 118.5, U); atteso(r && r.motivo !== 'obiettivo', 'doveva uscire col trailing');
+    const U2 = JSON.parse(JSON.stringify(U)); U2.trailing.libero = false; const q = mk(); let r2 = null;
+    for (const p of [104, 108, 112]) { r2 = BS.uscite.suPrezzo(q, p, U2); if (r2) break; }
+    atteso(r2 && r2.motivo === 'obiettivo', 'senza obiettivo libero doveva chiudere all\'obiettivo');
+    return 'resta dentro fino a 122, esce col trailing · spento = chiude a 110';
+  }}
 );
 })(globalThis.BS = globalThis.BS || {});

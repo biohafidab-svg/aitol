@@ -58,7 +58,7 @@ function nuovoBot(o = {}) {
       stop: {modo: 'strategia', pct: 3}, obiettivo: {modo: 'strategia', pct: 4},
       prot: 'atr',   // pareggio e trailing in ATR (si adattano alla volatilità) oppure 'pct'
       pareggio: {attivo: true, attivaPct: 1.5, livelloPct: 0.5, attivaAtr: 1},
-      trailing: {attivo: true, attivaPct: 3, distPct: 1.5, attivaAtr: 2, distAtr: 1.5},
+      trailing: {attivo: true, attivaPct: 3, distPct: 1.5, attivaAtr: 2, distAtr: 1.5, libero: true},
       scadenzaCandele: 48, regola: true, cooldownCandele: 3
     },
     pnl: 0, nOp: 0, vinte: 0, creato: o.ora || 0,
