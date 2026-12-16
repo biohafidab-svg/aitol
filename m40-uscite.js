@@ -76,7 +76,8 @@ function suPrezzo(pos, p, U) {
 }
 // tempo massimo: dopo N candele esce, a meno che il trailing stia già proteggendo un guadagno.
 // Orizzonte (Rimbalzo lungo): alla fine esce comunque.
-function scaduta(pos, U) { if (pos.maxCandele > 0 && pos.candele >= pos.maxCandele) return true; return U.scadenzaCandele > 0 && pos.candele >= U.scadenzaCandele && !pos.trailingAttivo; }
+function scaduta(pos, U) { if (pos.maxCandele > 0) return pos.candele >= pos.maxCandele;   // con un orizzonte comanda solo l'orizzonte
+  return U.scadenzaCandele > 0 && pos.candele >= U.scadenzaCandele && !pos.trailingAttivo; }
 
 BS.uscite = {LIM, livelliIniziali, aggiorna, suCandela, suPrezzo, scaduta, motivoStop};
 })(globalThis.BS = globalThis.BS || {});

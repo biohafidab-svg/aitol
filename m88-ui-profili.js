@@ -1,91 +1,123 @@
-/* m88-ui-profili.js — 🐾 PROFILO DEL BOT: fila di animali ⇄ 6 manopole (cursori a LED con − e +), disegno dell'animale a LED,
-   esagono del profilo, RESOCONTO in parole semplici e ANTEPRIMA sul passato; profili salvati con nome; 🦎 Camaleonte. */
+/* m88-ui-profili.js — 🐾 PROFILO DEL BOT (stile LED bianco e nero): fila di animali-costellazione ⇄ 6 manopole (strisce di luce
+   con tacca sottile, − e +), scheda dell'animale con etichette, esagono, anteprima in 4 riquadri, resoconto e valori esatti
+   chiusi con la freccia, profili salvati. REGOLA DEL CAPO UNICO: con un animale attivo le impostazioni che decide lui sono
+   bloccate nelle altre sezioni (🔒), finché non tocchi «✎ modifica a mano». 🦎 Camaleonte: sceglie l'animale a ogni acquisto. */
 (function (BS) {
 'use strict';
 const u = BS.u, h = u.esc, UI = BS.ui, P = BS.profili;
 const trovaBot = id => BS.app.S.bots.find(b => String(b.id) === String(id));
 UI.V.anteprima = UI.V.anteprima || {};
-
-// ---------- disegni a LED (linee semplici, originali) ----------
-const DIS = {
-  formica: '<ellipse cx="28" cy="55" rx="10" ry="9"/><ellipse cx="50" cy="55" rx="9" ry="7"/><ellipse cx="74" cy="56" rx="15" ry="11"/><path d="M22 47 L12 30 M28 46 L26 28 M45 61 L36 78 M50 62 L50 80 M55 61 L64 78 M46 49 L38 34 M54 49 L62 34"/><circle cx="25" cy="53" r="1.5"/>',
-  tartaruga: '<path d="M18 62 Q22 30 50 28 Q78 30 82 62 Z"/><path d="M38 34 L50 44 L62 34 M50 44 L50 62 M32 62 L38 48 L50 44 L62 48 L68 62"/><circle cx="90" cy="58" r="7"/><path d="M24 62 L20 74 M40 62 L38 74 M60 62 L62 74 M76 62 L80 74 M10 60 L18 62"/><circle cx="92" cy="56" r="1.3"/>',
-  gufo: '<ellipse cx="50" cy="56" rx="26" ry="32"/><circle cx="39" cy="44" r="9"/><circle cx="61" cy="44" r="9"/><circle cx="39" cy="44" r="3"/><circle cx="61" cy="44" r="3"/><path d="M46 54 L50 61 L54 54 Z M28 28 L32 18 L40 26 M72 28 L68 18 L60 26 M38 76 Q50 84 62 76 M42 88 L42 94 M58 88 L58 94"/>',
-  volpe: '<path d="M22 22 L34 46 L50 40 L66 46 L78 22 L62 34 L50 32 L38 34 Z"/><path d="M34 46 Q36 64 50 74 Q64 64 66 46"/><circle cx="42" cy="50" r="2"/><circle cx="58" cy="50" r="2"/><path d="M47 64 L50 68 L53 64"/><path d="M66 74 Q92 70 90 92 Q80 82 64 84"/>',
-  lupo: '<path d="M26 18 L34 40 L50 36 L66 40 L74 18 L62 30 L50 28 L38 30 Z"/><path d="M34 40 L30 58 L42 76 L50 86 L58 76 L70 58 L66 40"/><circle cx="41" cy="50" r="2"/><circle cx="59" cy="50" r="2"/><path d="M45 74 L50 79 L55 74 M42 64 L50 70 L58 64"/>',
-  aquila: '<path d="M50 36 L8 26 L22 38 L6 44 L26 48 L14 58 L44 54 M50 36 L92 26 L78 38 L94 44 L74 48 L86 58 L56 54"/><path d="M44 54 Q50 76 56 54 M50 70 L44 86 L50 82 L56 86 L50 70"/><circle cx="50" cy="30" r="7"/><path d="M55 30 L62 33 L55 35"/><circle cx="51" cy="29" r="1.3"/>',
-  leone: '<circle cx="50" cy="52" r="20"/><path d="M50 18 L56 26 L66 20 L68 31 L80 30 L76 41 L86 46 L77 54 L84 64 L72 66 L72 78 L62 74 L56 86 L50 76 L44 86 L38 74 L28 78 L28 66 L16 64 L23 54 L14 46 L24 41 L20 30 L32 31 L34 20 L44 26 Z"/><circle cx="43" cy="47" r="2"/><circle cx="57" cy="47" r="2"/><path d="M46 57 L50 61 L54 57 M44 64 Q50 68 56 64"/>',
-  squalo: '<path d="M8 56 Q36 36 70 46 L92 34 L84 54 L92 72 L70 62 Q36 74 8 56 Z"/><path d="M38 42 L48 20 L56 44 M30 62 L36 72 L42 64"/><path d="M54 50 L54 58 M58 49 L58 59 M62 50 L62 58"/><circle cx="20" cy="52" r="2"/><path d="M12 60 L22 60"/>',
-  camaleonte: '<path d="M14 54 Q24 32 52 34 Q76 36 82 54 Q86 70 72 74 Q62 76 62 66 Q62 58 70 60"/><path d="M14 54 Q20 62 34 60 L52 62"/><circle cx="24" cy="46" r="6"/><circle cx="24" cy="46" r="2"/><path d="M34 60 L30 74 L36 76 M58 60 L60 74 L66 76 M40 34 L44 26 L50 33 L56 26 L60 34"/>'
-};
-const disegno = (id, agi, px) => '<svg class="bs-ani" viewBox="0 0 100 100" width="' + (px || 92) + '" height="' + (px || 92) + '" style="--agi:' + (agi || 0).toFixed(2) + '">' + (DIS[id] || DIS.lupo) + '</svg>';
-const agitazione = m => Math.max(0, Math.min(1, (m[0] + (100 - m[5]) + m[3]) / 300));
-function esagono(m) {
-  const pt = (k, r) => { const a = -Math.PI / 2 + k * Math.PI / 3; return (50 + r * Math.cos(a)).toFixed(1) + ',' + (50 + r * Math.sin(a)).toFixed(1); };
-  const griglia = [40, 20].map(r => '<polygon class="g" points="' + [0, 1, 2, 3, 4, 5].map(k => pt(k, r)).join(' ') + '"/>').join('');
-  const assi = [0, 1, 2, 3, 4, 5].map(k => '<line class="g" x1="50" y1="50" x2="' + pt(k, 40).split(',')[0] + '" y2="' + pt(k, 40).split(',')[1] + '"/>').join('');
-  const et = P.MANOPOLE.map((M, k) => { const [x, y] = pt(k, 47).split(','); return '<text x="' + x + '" y="' + (+y + 3) + '">' + M.ico + '</text>'; }).join('');
-  return '<svg class="bs-hex" viewBox="0 0 100 100" width="92" height="92">' + griglia + assi + '<polygon class="v" points="' + m.map((v, k) => pt(k, 4 + 36 * v / 100)).join(' ') + '"/>' + et + '</svg>';
+const DIS = {"formica": "<polyline pathLength=\"1\" points=\"22.0,47.0 14.0,36.0 8.0,33.0\"/><polyline pathLength=\"1\" points=\"25.0,47.0 22.0,35.0 16.0,29.0\"/><polyline pathLength=\"1\" points=\"35.0,58.0 28.0,68.0 22.0,77.0\"/><polyline pathLength=\"1\" points=\"38.0,59.0 38.0,70.0 33.0,80.0\"/><polyline pathLength=\"1\" points=\"41.0,58.0 49.0,68.0 54.0,78.0\"/><circle class=\"d\" cx=\"49.0\" cy=\"68.0\" r=\"1.25\"/><circle class=\"d\" cx=\"22.0\" cy=\"47.0\" r=\"1.25\"/><circle class=\"d\" cx=\"28.0\" cy=\"68.0\" r=\"1.25\"/><circle class=\"d\" cx=\"8.0\" cy=\"33.0\" r=\"1.25\"/><circle class=\"d\" cx=\"16.0\" cy=\"29.0\" r=\"1.25\"/><circle class=\"d\" cx=\"35.0\" cy=\"58.0\" r=\"1.25\"/><circle class=\"d\" cx=\"14.0\" cy=\"36.0\" r=\"1.25\"/><circle class=\"d\" cx=\"33.0\" cy=\"80.0\" r=\"1.25\"/><circle class=\"d\" cx=\"25.0\" cy=\"47.0\" r=\"1.25\"/><circle class=\"d\" cx=\"41.0\" cy=\"58.0\" r=\"1.25\"/><circle class=\"d\" cx=\"38.0\" cy=\"70.0\" r=\"1.25\"/><circle class=\"d\" cx=\"22.0\" cy=\"77.0\" r=\"1.25\"/><circle class=\"d\" cx=\"22.0\" cy=\"35.0\" r=\"1.25\"/><circle class=\"d\" cx=\"38.0\" cy=\"59.0\" r=\"1.25\"/><circle class=\"d\" cx=\"54.0\" cy=\"78.0\" r=\"1.25\"/><circle cx=\"22.0\" cy=\"52.0\" r=\"6.5\"/><circle cx=\"36.0\" cy=\"54.0\" r=\"7.0\"/><circle cx=\"56.0\" cy=\"56.0\" r=\"13.0\"/><circle cx=\"20.0\" cy=\"51.0\" r=\"1.4\" class=\"f\"/><circle cx=\"8.0\" cy=\"33.0\" r=\"1.6\" class=\"f\"/><circle cx=\"16.0\" cy=\"29.0\" r=\"1.6\" class=\"f\"/>", "tartaruga": "<polyline pathLength=\"1\" points=\"18.0,62.0 24.0,46.0 36.0,34.0 50.0,30.0 64.0,34.0 76.0,46.0 82.0,62.0 18.0,62.0\"/><polyline pathLength=\"1\" points=\"34.0,62.0 38.0,48.0 50.0,42.0 62.0,48.0 66.0,62.0\"/><polyline pathLength=\"1\" points=\"38.0,48.0 36.0,34.0\"/><polyline pathLength=\"1\" points=\"50.0,42.0 50.0,30.0\"/><polyline pathLength=\"1\" points=\"62.0,48.0 64.0,34.0\"/><polyline pathLength=\"1\" points=\"82.0,62.0 88.0,56.0 94.0,52.0\"/><polyline pathLength=\"1\" points=\"26.0,62.0 24.0,72.0 31.0,72.0\"/><polyline pathLength=\"1\" points=\"70.0,62.0 72.0,72.0 79.0,72.0\"/><polyline pathLength=\"1\" points=\"18.0,62.0 11.0,66.0\"/><circle class=\"d\" cx=\"34.0\" cy=\"62.0\" r=\"1.25\"/><circle class=\"d\" cx=\"94.0\" cy=\"52.0\" r=\"1.25\"/><circle class=\"d\" cx=\"76.0\" cy=\"46.0\" r=\"1.25\"/><circle class=\"d\" cx=\"31.0\" cy=\"72.0\" r=\"1.25\"/><circle class=\"d\" cx=\"11.0\" cy=\"66.0\" r=\"1.25\"/><circle class=\"d\" cx=\"50.0\" cy=\"30.0\" r=\"1.25\"/><circle class=\"d\" cx=\"79.0\" cy=\"72.0\" r=\"1.25\"/><circle class=\"d\" cx=\"36.0\" cy=\"34.0\" r=\"1.25\"/><circle class=\"d\" cx=\"82.0\" cy=\"62.0\" r=\"1.25\"/><circle class=\"d\" cx=\"18.0\" cy=\"62.0\" r=\"1.25\"/><circle class=\"d\" cx=\"24.0\" cy=\"72.0\" r=\"1.25\"/><circle class=\"d\" cx=\"50.0\" cy=\"42.0\" r=\"1.25\"/><circle class=\"d\" cx=\"72.0\" cy=\"72.0\" r=\"1.25\"/><circle class=\"d\" cx=\"88.0\" cy=\"56.0\" r=\"1.25\"/><circle class=\"d\" cx=\"64.0\" cy=\"34.0\" r=\"1.25\"/><circle class=\"d\" cx=\"66.0\" cy=\"62.0\" r=\"1.25\"/><circle class=\"d\" cx=\"26.0\" cy=\"62.0\" r=\"1.25\"/><circle class=\"d\" cx=\"70.0\" cy=\"62.0\" r=\"1.25\"/><circle class=\"d\" cx=\"24.0\" cy=\"46.0\" r=\"1.25\"/><circle class=\"d\" cx=\"38.0\" cy=\"48.0\" r=\"1.25\"/><circle class=\"d\" cx=\"62.0\" cy=\"48.0\" r=\"1.25\"/><circle cx=\"94.0\" cy=\"52.0\" r=\"5.0\"/><circle cx=\"95.5\" cy=\"51.0\" r=\"1.3\" class=\"f\"/>", "gufo": "<polyline pathLength=\"1\" points=\"30.0,32.0 35.0,16.0 44.0,27.0 56.0,27.0 65.0,16.0 70.0,32.0 74.0,52.0 68.0,74.0 58.0,86.0 42.0,86.0 32.0,74.0 26.0,52.0 30.0,32.0\"/><polyline pathLength=\"1\" points=\"47.0,52.0 50.0,58.0 53.0,52.0\"/><polyline pathLength=\"1\" points=\"30.0,58.0 38.0,70.0 44.0,80.0\"/><polyline pathLength=\"1\" points=\"70.0,58.0 62.0,70.0 56.0,80.0\"/><polyline pathLength=\"1\" points=\"44.0,86.0 42.0,92.0\"/><polyline pathLength=\"1\" points=\"50.0,86.0 50.0,92.0\"/><polyline pathLength=\"1\" points=\"56.0,86.0 58.0,92.0\"/><circle class=\"d\" cx=\"70.0\" cy=\"58.0\" r=\"1.25\"/><circle class=\"d\" cx=\"30.0\" cy=\"58.0\" r=\"1.25\"/><circle class=\"d\" cx=\"74.0\" cy=\"52.0\" r=\"1.25\"/><circle class=\"d\" cx=\"50.0\" cy=\"58.0\" r=\"1.25\"/><circle class=\"d\" cx=\"56.0\" cy=\"80.0\" r=\"1.25\"/><circle class=\"d\" cx=\"56.0\" cy=\"86.0\" r=\"1.25\"/><circle class=\"d\" cx=\"58.0\" cy=\"86.0\" r=\"1.25\"/><circle class=\"d\" cx=\"58.0\" cy=\"92.0\" r=\"1.25\"/><circle class=\"d\" cx=\"47.0\" cy=\"52.0\" r=\"1.25\"/><circle class=\"d\" cx=\"56.0\" cy=\"27.0\" r=\"1.25\"/><circle class=\"d\" cx=\"70.0\" cy=\"32.0\" r=\"1.25\"/><circle class=\"d\" cx=\"44.0\" cy=\"80.0\" r=\"1.25\"/><circle class=\"d\" cx=\"35.0\" cy=\"16.0\" r=\"1.25\"/><circle class=\"d\" cx=\"30.0\" cy=\"32.0\" r=\"1.25\"/><circle class=\"d\" cx=\"42.0\" cy=\"86.0\" r=\"1.25\"/><circle class=\"d\" cx=\"68.0\" cy=\"74.0\" r=\"1.25\"/><circle class=\"d\" cx=\"53.0\" cy=\"52.0\" r=\"1.25\"/><circle class=\"d\" cx=\"62.0\" cy=\"70.0\" r=\"1.25\"/><circle class=\"d\" cx=\"38.0\" cy=\"70.0\" r=\"1.25\"/><circle class=\"d\" cx=\"44.0\" cy=\"86.0\" r=\"1.25\"/><circle class=\"d\" cx=\"42.0\" cy=\"92.0\" r=\"1.25\"/><circle class=\"d\" cx=\"26.0\" cy=\"52.0\" r=\"1.25\"/><circle class=\"d\" cx=\"65.0\" cy=\"16.0\" r=\"1.25\"/><circle class=\"d\" cx=\"32.0\" cy=\"74.0\" r=\"1.25\"/><circle class=\"d\" cx=\"50.0\" cy=\"86.0\" r=\"1.25\"/><circle class=\"d\" cx=\"50.0\" cy=\"92.0\" r=\"1.25\"/><circle class=\"d\" cx=\"44.0\" cy=\"27.0\" r=\"1.25\"/><circle cx=\"40.0\" cy=\"42.0\" r=\"8.0\"/><circle cx=\"60.0\" cy=\"42.0\" r=\"8.0\"/><circle cx=\"40.0\" cy=\"42.0\" r=\"2.4\" class=\"f\"/><circle cx=\"60.0\" cy=\"42.0\" r=\"2.4\" class=\"f\"/>", "volpe": "<polyline pathLength=\"1\" points=\"20.0,14.0 38.0,36.0 62.0,36.0 80.0,14.0 78.0,46.0 50.0,82.0 22.0,46.0 20.0,14.0\"/><polyline pathLength=\"1\" points=\"22.0,46.0 42.0,56.0 50.0,82.0\"/><polyline pathLength=\"1\" points=\"78.0,46.0 58.0,56.0 50.0,82.0\"/><polyline pathLength=\"1\" points=\"26.0,22.0 34.0,36.0\"/><polyline pathLength=\"1\" points=\"74.0,22.0 66.0,36.0\"/><polyline pathLength=\"1\" points=\"42.0,56.0 58.0,56.0\"/><circle class=\"d\" cx=\"58.0\" cy=\"56.0\" r=\"1.25\"/><circle class=\"d\" cx=\"38.0\" cy=\"36.0\" r=\"1.25\"/><circle class=\"d\" cx=\"66.0\" cy=\"36.0\" r=\"1.25\"/><circle class=\"d\" cx=\"80.0\" cy=\"14.0\" r=\"1.25\"/><circle class=\"d\" cx=\"20.0\" cy=\"14.0\" r=\"1.25\"/><circle class=\"d\" cx=\"34.0\" cy=\"36.0\" r=\"1.25\"/><circle class=\"d\" cx=\"62.0\" cy=\"36.0\" r=\"1.25\"/><circle class=\"d\" cx=\"22.0\" cy=\"46.0\" r=\"1.25\"/><circle class=\"d\" cx=\"42.0\" cy=\"56.0\" r=\"1.25\"/><circle class=\"d\" cx=\"50.0\" cy=\"82.0\" r=\"1.25\"/><circle class=\"d\" cx=\"26.0\" cy=\"22.0\" r=\"1.25\"/><circle class=\"d\" cx=\"74.0\" cy=\"22.0\" r=\"1.25\"/><circle class=\"d\" cx=\"78.0\" cy=\"46.0\" r=\"1.25\"/><circle cx=\"40.0\" cy=\"47.0\" r=\"1.8\" class=\"f\"/><circle cx=\"60.0\" cy=\"47.0\" r=\"1.8\" class=\"f\"/><circle cx=\"50.0\" cy=\"78.0\" r=\"2.4\" class=\"f\"/>", "lupo": "<polyline pathLength=\"1\" points=\"24.0,8.0 35.0,32.0 65.0,32.0 76.0,8.0 78.0,44.0 63.0,60.0 56.0,88.0 44.0,88.0 37.0,60.0 22.0,44.0 24.0,8.0\"/><polyline pathLength=\"1\" points=\"35.0,32.0 42.0,56.0 44.0,88.0\"/><polyline pathLength=\"1\" points=\"65.0,32.0 58.0,56.0 56.0,88.0\"/><polyline pathLength=\"1\" points=\"36.0,44.0 45.0,47.0\"/><polyline pathLength=\"1\" points=\"64.0,44.0 55.0,47.0\"/><polyline pathLength=\"1\" points=\"42.0,56.0 58.0,56.0\"/><circle class=\"d\" cx=\"24.0\" cy=\"8.0\" r=\"1.25\"/><circle class=\"d\" cx=\"76.0\" cy=\"8.0\" r=\"1.25\"/><circle class=\"d\" cx=\"56.0\" cy=\"88.0\" r=\"1.25\"/><circle class=\"d\" cx=\"58.0\" cy=\"56.0\" r=\"1.25\"/><circle class=\"d\" cx=\"55.0\" cy=\"47.0\" r=\"1.25\"/><circle class=\"d\" cx=\"35.0\" cy=\"32.0\" r=\"1.25\"/><circle class=\"d\" cx=\"63.0\" cy=\"60.0\" r=\"1.25\"/><circle class=\"d\" cx=\"37.0\" cy=\"60.0\" r=\"1.25\"/><circle class=\"d\" cx=\"22.0\" cy=\"44.0\" r=\"1.25\"/><circle class=\"d\" cx=\"65.0\" cy=\"32.0\" r=\"1.25\"/><circle class=\"d\" cx=\"78.0\" cy=\"44.0\" r=\"1.25\"/><circle class=\"d\" cx=\"42.0\" cy=\"56.0\" r=\"1.25\"/><circle class=\"d\" cx=\"45.0\" cy=\"47.0\" r=\"1.25\"/><circle class=\"d\" cx=\"36.0\" cy=\"44.0\" r=\"1.25\"/><circle class=\"d\" cx=\"64.0\" cy=\"44.0\" r=\"1.25\"/><circle class=\"d\" cx=\"44.0\" cy=\"88.0\" r=\"1.25\"/><circle cx=\"50.0\" cy=\"84.0\" r=\"2.4\" class=\"f\"/>", "aquila": "<polyline pathLength=\"1\" points=\"50.0,22.0 56.0,46.0 50.0,78.0 44.0,46.0 50.0,22.0\"/><polyline pathLength=\"1\" points=\"44.0,44.0 30.0,30.0 8.0,26.0 18.0,36.0 4.0,40.0 18.0,45.0 8.0,52.0 26.0,52.0 44.0,56.0\"/><polyline pathLength=\"1\" points=\"56.0,44.0 70.0,30.0 92.0,26.0 82.0,36.0 96.0,40.0 82.0,45.0 92.0,52.0 74.0,52.0 56.0,56.0\"/><polyline pathLength=\"1\" points=\"46.0,76.0 42.0,90.0 50.0,85.0 58.0,90.0 54.0,76.0\"/><polyline pathLength=\"1\" points=\"50.0,22.0 56.0,24.0 52.0,27.0\"/><circle class=\"d\" cx=\"92.0\" cy=\"52.0\" r=\"1.25\"/><circle class=\"d\" cx=\"96.0\" cy=\"40.0\" r=\"1.25\"/><circle class=\"d\" cx=\"8.0\" cy=\"52.0\" r=\"1.25\"/><circle class=\"d\" cx=\"74.0\" cy=\"52.0\" r=\"1.25\"/><circle class=\"d\" cx=\"70.0\" cy=\"30.0\" r=\"1.25\"/><circle class=\"d\" cx=\"50.0\" cy=\"85.0\" r=\"1.25\"/><circle class=\"d\" cx=\"52.0\" cy=\"27.0\" r=\"1.25\"/><circle class=\"d\" cx=\"30.0\" cy=\"30.0\" r=\"1.25\"/><circle class=\"d\" cx=\"42.0\" cy=\"90.0\" r=\"1.25\"/><circle class=\"d\" cx=\"56.0\" cy=\"46.0\" r=\"1.25\"/><circle class=\"d\" cx=\"44.0\" cy=\"44.0\" r=\"1.25\"/><circle class=\"d\" cx=\"54.0\" cy=\"76.0\" r=\"1.25\"/><circle class=\"d\" cx=\"44.0\" cy=\"56.0\" r=\"1.25\"/><circle class=\"d\" cx=\"56.0\" cy=\"24.0\" r=\"1.25\"/><circle class=\"d\" cx=\"50.0\" cy=\"78.0\" r=\"1.25\"/><circle class=\"d\" cx=\"92.0\" cy=\"26.0\" r=\"1.25\"/><circle class=\"d\" cx=\"8.0\" cy=\"26.0\" r=\"1.25\"/><circle class=\"d\" cx=\"44.0\" cy=\"46.0\" r=\"1.25\"/><circle class=\"d\" cx=\"82.0\" cy=\"36.0\" r=\"1.25\"/><circle class=\"d\" cx=\"18.0\" cy=\"36.0\" r=\"1.25\"/><circle class=\"d\" cx=\"82.0\" cy=\"45.0\" r=\"1.25\"/><circle class=\"d\" cx=\"18.0\" cy=\"45.0\" r=\"1.25\"/><circle class=\"d\" cx=\"26.0\" cy=\"52.0\" r=\"1.25\"/><circle class=\"d\" cx=\"50.0\" cy=\"22.0\" r=\"1.25\"/><circle class=\"d\" cx=\"56.0\" cy=\"44.0\" r=\"1.25\"/><circle class=\"d\" cx=\"58.0\" cy=\"90.0\" r=\"1.25\"/><circle class=\"d\" cx=\"4.0\" cy=\"40.0\" r=\"1.25\"/><circle class=\"d\" cx=\"46.0\" cy=\"76.0\" r=\"1.25\"/><circle class=\"d\" cx=\"56.0\" cy=\"56.0\" r=\"1.25\"/><circle cx=\"50.0\" cy=\"24.0\" r=\"1.4\" class=\"f\"/>", "leone": "<polyline pathLength=\"1\" points=\"50.0,9.0 58.5,20.1 71.5,14.8 73.3,28.7 87.2,30.5 81.9,43.5 93.0,52.0 81.9,60.5 87.2,73.5 73.3,75.3 71.5,89.2 58.5,83.9 50.0,95.0 41.5,83.9 28.5,89.2 26.7,75.3 12.8,73.5 18.1,60.5 7.0,52.0 18.1,43.5 12.8,30.5 26.7,28.7 28.5,14.8 41.5,20.1 50.0,9.0\"/><polyline pathLength=\"1\" points=\"34.0,38.0 66.0,38.0 71.0,56.0 50.0,78.0 29.0,56.0 34.0,38.0\"/><polyline pathLength=\"1\" points=\"46.0,60.0 54.0,60.0 50.0,66.0 46.0,60.0\"/><polyline pathLength=\"1\" points=\"50.0,66.0 50.0,71.0\"/><polyline pathLength=\"1\" points=\"44.0,72.0 50.0,71.0 56.0,72.0\"/><polyline pathLength=\"1\" points=\"29.0,56.0 40.0,62.0\"/><polyline pathLength=\"1\" points=\"71.0,56.0 60.0,62.0\"/><circle class=\"d\" cx=\"87.2\" cy=\"30.5\" r=\"1.25\"/><circle class=\"d\" cx=\"26.7\" cy=\"28.7\" r=\"1.25\"/><circle class=\"d\" cx=\"60.0\" cy=\"62.0\" r=\"1.25\"/><circle class=\"d\" cx=\"50.0\" cy=\"9.0\" r=\"1.25\"/><circle class=\"d\" cx=\"81.9\" cy=\"60.5\" r=\"1.25\"/><circle class=\"d\" cx=\"28.5\" cy=\"14.8\" r=\"1.25\"/><circle class=\"d\" cx=\"41.5\" cy=\"20.1\" r=\"1.25\"/><circle class=\"d\" cx=\"71.0\" cy=\"56.0\" r=\"1.25\"/><circle class=\"d\" cx=\"12.8\" cy=\"73.5\" r=\"1.25\"/><circle class=\"d\" cx=\"29.0\" cy=\"56.0\" r=\"1.25\"/><circle class=\"d\" cx=\"46.0\" cy=\"60.0\" r=\"1.25\"/><circle class=\"d\" cx=\"44.0\" cy=\"72.0\" r=\"1.25\"/><circle class=\"d\" cx=\"18.1\" cy=\"60.5\" r=\"1.25\"/><circle class=\"d\" cx=\"40.0\" cy=\"62.0\" r=\"1.25\"/><circle class=\"d\" cx=\"12.8\" cy=\"30.5\" r=\"1.25\"/><circle class=\"d\" cx=\"73.3\" cy=\"75.3\" r=\"1.25\"/><circle class=\"d\" cx=\"41.5\" cy=\"83.9\" r=\"1.25\"/><circle class=\"d\" cx=\"66.0\" cy=\"38.0\" r=\"1.25\"/><circle class=\"d\" cx=\"93.0\" cy=\"52.0\" r=\"1.25\"/><circle class=\"d\" cx=\"50.0\" cy=\"66.0\" r=\"1.25\"/><circle class=\"d\" cx=\"58.5\" cy=\"20.1\" r=\"1.25\"/><circle class=\"d\" cx=\"28.5\" cy=\"89.2\" r=\"1.25\"/><circle class=\"d\" cx=\"50.0\" cy=\"78.0\" r=\"1.25\"/><circle class=\"d\" cx=\"7.0\" cy=\"52.0\" r=\"1.25\"/><circle class=\"d\" cx=\"58.5\" cy=\"83.9\" r=\"1.25\"/><circle class=\"d\" cx=\"71.5\" cy=\"14.8\" r=\"1.25\"/><circle class=\"d\" cx=\"73.3\" cy=\"28.7\" r=\"1.25\"/><circle class=\"d\" cx=\"54.0\" cy=\"60.0\" r=\"1.25\"/><circle class=\"d\" cx=\"81.9\" cy=\"43.5\" r=\"1.25\"/><circle class=\"d\" cx=\"26.7\" cy=\"75.3\" r=\"1.25\"/><circle class=\"d\" cx=\"56.0\" cy=\"72.0\" r=\"1.25\"/><circle class=\"d\" cx=\"50.0\" cy=\"71.0\" r=\"1.25\"/><circle class=\"d\" cx=\"18.1\" cy=\"43.5\" r=\"1.25\"/><circle class=\"d\" cx=\"34.0\" cy=\"38.0\" r=\"1.25\"/><circle class=\"d\" cx=\"87.2\" cy=\"73.5\" r=\"1.25\"/><circle class=\"d\" cx=\"50.0\" cy=\"95.0\" r=\"1.25\"/><circle class=\"d\" cx=\"71.5\" cy=\"89.2\" r=\"1.25\"/><circle cx=\"42.0\" cy=\"49.0\" r=\"2.0\" class=\"f\"/><circle cx=\"58.0\" cy=\"49.0\" r=\"2.0\" class=\"f\"/>", "squalo": "<polyline pathLength=\"1\" points=\"6.0,56.0 24.0,46.0 46.0,42.0 66.0,44.0 82.0,34.0 94.0,28.0 88.0,52.0 94.0,74.0 82.0,66.0 66.0,66.0 46.0,70.0 24.0,66.0 6.0,56.0\"/><polyline pathLength=\"1\" points=\"40.0,43.0 48.0,20.0 58.0,44.0\"/><polyline pathLength=\"1\" points=\"36.0,67.0 30.0,80.0 48.0,68.0\"/><polyline pathLength=\"1\" points=\"30.0,50.0 28.0,58.0\"/><polyline pathLength=\"1\" points=\"34.0,49.0 32.0,58.0\"/><polyline pathLength=\"1\" points=\"38.0,48.0 36.0,58.0\"/><polyline pathLength=\"1\" points=\"6.0,56.0 16.0,60.0\"/><circle class=\"d\" cx=\"46.0\" cy=\"42.0\" r=\"1.25\"/><circle class=\"d\" cx=\"28.0\" cy=\"58.0\" r=\"1.25\"/><circle class=\"d\" cx=\"32.0\" cy=\"58.0\" r=\"1.25\"/><circle class=\"d\" cx=\"66.0\" cy=\"66.0\" r=\"1.25\"/><circle class=\"d\" cx=\"24.0\" cy=\"66.0\" r=\"1.25\"/><circle class=\"d\" cx=\"34.0\" cy=\"49.0\" r=\"1.25\"/><circle class=\"d\" cx=\"48.0\" cy=\"20.0\" r=\"1.25\"/><circle class=\"d\" cx=\"36.0\" cy=\"58.0\" r=\"1.25\"/><circle class=\"d\" cx=\"66.0\" cy=\"44.0\" r=\"1.25\"/><circle class=\"d\" cx=\"36.0\" cy=\"67.0\" r=\"1.25\"/><circle class=\"d\" cx=\"82.0\" cy=\"34.0\" r=\"1.25\"/><circle class=\"d\" cx=\"40.0\" cy=\"43.0\" r=\"1.25\"/><circle class=\"d\" cx=\"6.0\" cy=\"56.0\" r=\"1.25\"/><circle class=\"d\" cx=\"48.0\" cy=\"68.0\" r=\"1.25\"/><circle class=\"d\" cx=\"30.0\" cy=\"50.0\" r=\"1.25\"/><circle class=\"d\" cx=\"88.0\" cy=\"52.0\" r=\"1.25\"/><circle class=\"d\" cx=\"24.0\" cy=\"46.0\" r=\"1.25\"/><circle class=\"d\" cx=\"38.0\" cy=\"48.0\" r=\"1.25\"/><circle class=\"d\" cx=\"94.0\" cy=\"74.0\" r=\"1.25\"/><circle class=\"d\" cx=\"30.0\" cy=\"80.0\" r=\"1.25\"/><circle class=\"d\" cx=\"46.0\" cy=\"70.0\" r=\"1.25\"/><circle class=\"d\" cx=\"94.0\" cy=\"28.0\" r=\"1.25\"/><circle class=\"d\" cx=\"16.0\" cy=\"60.0\" r=\"1.25\"/><circle class=\"d\" cx=\"82.0\" cy=\"66.0\" r=\"1.25\"/><circle class=\"d\" cx=\"58.0\" cy=\"44.0\" r=\"1.25\"/><circle cx=\"17.0\" cy=\"51.0\" r=\"1.8\" class=\"f\"/>", "camaleonte": "<polyline pathLength=\"1\" points=\"10.0,56.0 18.0,44.0 34.0,36.0 54.0,36.0 70.0,42.0 80.0,54.0 82.0,66.0 76.0,74.0 68.0,74.0 64.0,68.0 68.0,62.0 74.0,64.0\"/><polyline pathLength=\"1\" points=\"10.0,56.0 22.0,62.0 40.0,64.0 56.0,62.0 70.0,58.0\"/><polyline pathLength=\"1\" points=\"30.0,36.0 36.0,28.0 44.0,35.0 50.0,27.0 56.0,35.0 62.0,30.0 66.0,39.0\"/><polyline pathLength=\"1\" points=\"30.0,63.0 28.0,76.0\"/><polyline pathLength=\"1\" points=\"56.0,62.0 58.0,76.0\"/><polyline pathLength=\"1\" points=\"8.0,80.0 92.0,80.0\"/><polyline pathLength=\"1\" points=\"10.0,56.0 4.0,56.0\"/><polyline pathLength=\"1\" points=\"4.0,56.0 2.0,60.0\"/><circle class=\"d\" cx=\"66.0\" cy=\"39.0\" r=\"1.25\"/><circle class=\"d\" cx=\"56.0\" cy=\"62.0\" r=\"1.25\"/><circle class=\"d\" cx=\"70.0\" cy=\"58.0\" r=\"1.25\"/><circle class=\"d\" cx=\"18.0\" cy=\"44.0\" r=\"1.25\"/><circle class=\"d\" cx=\"74.0\" cy=\"64.0\" r=\"1.25\"/><circle class=\"d\" cx=\"28.0\" cy=\"76.0\" r=\"1.25\"/><circle class=\"d\" cx=\"36.0\" cy=\"28.0\" r=\"1.25\"/><circle class=\"d\" cx=\"2.0\" cy=\"60.0\" r=\"1.25\"/><circle class=\"d\" cx=\"50.0\" cy=\"27.0\" r=\"1.25\"/><circle class=\"d\" cx=\"70.0\" cy=\"42.0\" r=\"1.25\"/><circle class=\"d\" cx=\"30.0\" cy=\"36.0\" r=\"1.25\"/><circle class=\"d\" cx=\"44.0\" cy=\"35.0\" r=\"1.25\"/><circle class=\"d\" cx=\"64.0\" cy=\"68.0\" r=\"1.25\"/><circle class=\"d\" cx=\"22.0\" cy=\"62.0\" r=\"1.25\"/><circle class=\"d\" cx=\"30.0\" cy=\"63.0\" r=\"1.25\"/><circle class=\"d\" cx=\"58.0\" cy=\"76.0\" r=\"1.25\"/><circle class=\"d\" cx=\"54.0\" cy=\"36.0\" r=\"1.25\"/><circle class=\"d\" cx=\"34.0\" cy=\"36.0\" r=\"1.25\"/><circle class=\"d\" cx=\"68.0\" cy=\"62.0\" r=\"1.25\"/><circle class=\"d\" cx=\"68.0\" cy=\"74.0\" r=\"1.25\"/><circle class=\"d\" cx=\"40.0\" cy=\"64.0\" r=\"1.25\"/><circle class=\"d\" cx=\"80.0\" cy=\"54.0\" r=\"1.25\"/><circle class=\"d\" cx=\"4.0\" cy=\"56.0\" r=\"1.25\"/><circle class=\"d\" cx=\"62.0\" cy=\"30.0\" r=\"1.25\"/><circle class=\"d\" cx=\"10.0\" cy=\"56.0\" r=\"1.25\"/><circle class=\"d\" cx=\"92.0\" cy=\"80.0\" r=\"1.25\"/><circle class=\"d\" cx=\"56.0\" cy=\"35.0\" r=\"1.25\"/><circle class=\"d\" cx=\"76.0\" cy=\"74.0\" r=\"1.25\"/><circle class=\"d\" cx=\"8.0\" cy=\"80.0\" r=\"1.25\"/><circle class=\"d\" cx=\"82.0\" cy=\"66.0\" r=\"1.25\"/><circle cx=\"22.0\" cy=\"49.0\" r=\"6.0\"/><circle cx=\"22.0\" cy=\"49.0\" r=\"2.0\" class=\"f\"/>"};
+const agitazione = m => Math.max(0, Math.min(1, (m[0] + (100 - m[5]) + m[3] + (100 - m[2])) / 400));
+function disegno(id, agi, px, nuovo) {
+  return '<svg class="bs-ani' + (nuovo ? ' nuovo' : '') + '" viewBox="0 0 100 100" width="' + (px || 96) + '" height="' + (px || 96) + '" style="--agi:' + (agi || 0).toFixed(2) + '">' + (DIS[id] || DIS.lupo) + '</svg>';
 }
+function esagono(m) {
+  const pt = (k, r) => [50 + r * Math.cos(-Math.PI / 2 + k * Math.PI / 3), 50 + r * Math.sin(-Math.PI / 2 + k * Math.PI / 3)].map(x => x.toFixed(1));
+  const g = [40, 27, 14].map(r => '<polygon class="g" points="' + [0, 1, 2, 3, 4, 5].map(k => pt(k, r).join(',')).join(' ') + '"/>').join('') +
+    [0, 1, 2, 3, 4, 5].map(k => '<line class="g" x1="50" y1="50" x2="' + pt(k, 40)[0] + '" y2="' + pt(k, 40)[1] + '"/>').join('');
+  const e = P.MANOPOLE.map((M, k) => '<text x="' + pt(k, 48)[0] + '" y="' + pt(k, 48)[1] + '">' + M.ico + '</text>').join('');
+  return '<svg class="bs-hex" viewBox="-6 -6 112 112">' + g + '<polygon class="v" points="' + m.map((v, k) => pt(k, 4 + 36 * v / 100).join(',')).join(' ') + '"/>' + e + '</svg>';
+}
+// etichette: le 4 manopole più lontane dal centro; bordo = tranquillo, bordo luminoso = attenzione, piena = rischioso
+const ET = [
+  [['punta poco', ''], ['punta il giusto', ''], ['punta forte', 'r']],
+  [['poco esigente', 'w'], ['esigenza media', ''], ['molto esigente', '']],
+  [['protegge tardi', 'w'], ['protezione media', ''], ['protegge subito', '']],
+  [['incassa presto', ''], ['respiro medio', ''], ['lascia correre', 'w']],
+  [['poco paziente', ''], ['pazienza media', ''], ['molto paziente', '']],
+  [['frena poco', 'r'], ['prudenza media', ''], ['frena molto', '']]];
+function etichette(m) {
+  return m.map((v, i) => ({i, d: Math.abs(v - 50), e: ET[i][v < 34 ? 0 : v < 67 ? 1 : 2]})).sort((a, b) => b.d - a.d).slice(0, 4)
+    .map(x => '<span class="bs-tg ' + x.e[1] + '">' + P.MANOPOLE[x.i].ico + ' ' + x.e[0] + '</span>').join('');
+}
+const nomeAni = (b) => { const pr = b.profilo; if (!pr) return null; if (pr.tipo === 'camaleonte') return 'camaleonte'; const v = P.vicino(pr.m); return pr.animale && !v.ritoccato ? pr.animale : v.id; };
+const ritoccato = b => { const pr = b.profilo; return !!(pr && pr.tipo === 'manopole' && (P.vicino(pr.m).ritoccato || P.personalizzato(b) || pr.mano)); };
 
-// ---------- sezione nel bot ----------
+// ---------- sezione ----------
 function sezione(b) {
-  const id = b.id, pr = b.profilo, cam = pr && pr.tipo === 'camaleonte', m = pr && pr.m ? pr.m : P.ANIMALI.lupo.m, vic = P.vicino(m);
-  const aid = cam ? null : pr ? (pr.animale && !vic.ritoccato ? pr.animale : vic.id) : null, ed = pr && !cam && (vic.ritoccato || P.personalizzato(b));
-  const fila = '<div class="bs-anirow">' + Object.keys(P.ANIMALI).map(k => '<button class="bs-anib' + (pr && !cam && aid === k ? ' on' : '') + '" data-az="prAnimale" data-bot="' + id + '" data-v="' + k + '" title="' + P.ANIMALI[k].nome + '">' + P.ANIMALI[k].ico + '</button>').join('') +
-    '<button class="bs-anib' + (cam ? ' on' : '') + '" data-az="prAnimale" data-bot="' + id + '" data-v="camaleonte" title="Camaleonte">🦎</button>' +
+  const id = b.id, pr = b.profilo, cam = pr && pr.tipo === 'camaleonte', m = pr && pr.m ? pr.m : P.ANIMALI.lupo.m, aid = nomeAni(b);
+  const nuovo = UI.V.disegna && UI.V.disegna.b === id && Date.now() - UI.V.disegna.t < 1500;
+  const fila = '<div class="bs-anirow">' + Object.keys(P.ANIMALI).concat(['camaleonte']).map(k => { const A = k === 'camaleonte' ? P.CAMALEONTE : P.ANIMALI[k], on = aid === k;
+      return '<button class="bs-anib' + (on ? ' on' : '') + '" data-az="prAnimale" data-bot="' + id + '" data-v="' + k + '">' + A.ico + (on ? '<span>' + A.nome + '</span>' : '') + '</button>'; }).join('') +
     (pr ? '<button class="bs-anib" data-az="prAnimale" data-bot="' + id + '" data-v="" title="nessun profilo">✕</button>' : '') + '</div>';
-  if (!pr) return fila + '<div class="mut" style="font-size:11.5px;margin:4px 0">nessun profilo: tocca un animale o muovi una manopola ' + UI.qm('Il profilo imposta insieme rischio, esigenza dei segnali, protezioni, trailing, pazienza e prudenza in modo coerente. I valori esatti restano visibili e modificabili nelle altre sezioni del bot.') + '</div>' + manopole(b, m);
+  if (!pr) return '<div class="bs-pf">' + fila + '<div class="bs-pfn">nessun profilo: tocca un animale o muovi una manopola ' + UI.qm('Il profilo imposta insieme rischio, esigenza dei segnali, protezioni, trailing, pazienza e prudenza in modo coerente. Con un animale attivo, quelle impostazioni nelle altre sezioni le decide lui.') + '</div>' + manopole(b, m) + '</div>';
   if (cam) {
     const ult = b.posizioni.filter(p => p.animale).slice(-1)[0];
-    return fila + '<div class="bs-prof"><div class="bs-profl">' + disegno('camaleonte', 0.5) + '</div><div class="bs-profr"><b>🦎 Camaleonte</b> ' + UI.qm('A ogni nuova posizione guarda la crypto e il mercato e sceglie l\'animale adatto; la posizione tiene quel profilo fino alla chiusura. Leone e Squalo non li sceglie mai da solo.') +
-      '<div class="bs-res">🐢 discesa forte o BTC in ribasso · 🦊 volatilità molto alta · 🦅 trend forte in salita · 🐺 salita ordinata · 🦉 laterale con volumi bassi · 🐜 laterale' +
-      (ult ? '<br>ultima scelta: ' + P.ANIMALI[ult.animale].ico + ' ' + P.ANIMALI[ult.animale].nome + ' su ' + h(ult.nome) : '<br>nessuna posizione ancora') +
-      '<br><span class="mut">Anteprima non disponibile per il Camaleonte: confrontalo con gli animali fissi guardando i risultati dei bot.</span></div></div></div>';
+    return '<div class="bs-pf">' + fila + '<div class="bs-hero"><div>' + disegno('camaleonte', 0.5, 96, nuovo) + '</div><div><div class="bs-hn">CAMALEONTE ' + UI.qm('A ogni nuova posizione guarda la crypto e il mercato e sceglie l\'animale adatto; la posizione tiene quel profilo fino alla chiusura. Leone e Squalo non li sceglie mai da solo.') + '</div>' +
+      '<div class="bs-tgs"><span class="bs-tg">🐢 discesa / BTC giù</span><span class="bs-tg">🦊 molto mosso</span><span class="bs-tg">🦅 trend forte</span><span class="bs-tg">🐺 salita</span><span class="bs-tg">🦉 laterale, volumi bassi</span><span class="bs-tg">🐜 laterale</span></div>' +
+      '<div class="bs-pfn">' + (ult ? 'ultima scelta: ' + P.ANIMALI[ult.animale].ico + ' ' + P.ANIMALI[ult.animale].nome + ' su ' + h(ult.nome) : 'nessuna posizione ancora') + '</div></div></div>' +
+      '<div class="bs-pfn">Anteprima non disponibile per il Camaleonte: confrontalo con gli animali fissi dai risultati dei bot.</div>' + avvisoSmart(b) + salvati(b) + '</div>';
   }
-  const R = P.resoconto(m, aid), A = R.animale, ap = UI.V.anteprima[id];
-  return fila +
-    '<div class="bs-prof"><div class="bs-profl">' + disegno(aid, agitazione(m)) + esagono(m) + '</div><div class="bs-profr">' +
-    '<b>' + A.ico + ' ' + A.nome + (ed ? ' ✎' : '') + '</b>' + (ed ? ' <span class="mut" style="font-size:11px">personalizzato</span>' : '') +
-    '<div class="bs-res">' + R.frasi.map(h).join('<br>') + '<br><b>Adatto a:</b> ' + h(R.adatto) + '<br><b>Rischio:</b> ' + h(R.rischio) + '</div>' +
-    '<div class="bs-res" style="margin-top:4px">' + (ap ? (ap.stato === 'calcolo' ? '⏳ anteprima sul passato in corso…' : h(ap.testo)) : '') + '</div></div></div>' +
-    manopole(b, m) + salvati(b);
+  const R = P.resoconto(m, aid, b.strategia), A = R.animale, ad = P.adatto(aid, b.strategia, m), ap = UI.V.anteprima[id], f = x => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(2).replace('.', ',') + '%';
+  const stat = ap && ap.ris && ap.stato === 'ok' && ap.ris.n ? '<div class="bs-pst"><div><b>' + ap.ris.n + '</b><span>OPERAZIONI</span></div><div><b>' + ap.ris.vp + '%</b><span>VINCENTI</span></div>' +
+      '<div><b class="' + (ap.ris.med < 0 ? 'neg' : '') + '">' + f(ap.ris.med) + '</b><span>MEDIA</span></div><div><b class="' + (ap.ris.peg < 0 ? 'neg' : '') + '">' + f(ap.ris.peg) + '</b><span>PEGGIORE</span></div></div>' +
+      '<div class="bs-pfn c">anteprima: ~' + ap.giorni + ' giorni · ' + ap.nc + ' crypto · costi inclusi' + (ap.prima ? ' · prima: ' + ap.prima.n + ' op, ' + ap.prima.vp + '%' : '') + ' ' + UI.qm('Il profilo provato in pochi secondi sulle candele delle crypto del bot, con le stesse regole. È un test veloce, non una previsione: il giudizio vero lo dà il Lab.') + '</div>'
+    : '<div class="bs-pfn c">' + (ap ? (ap.stato === 'calcolo' ? '⏳ anteprima sul passato in corso…' : h(ap.testo || 'anteprima: nessuna operazione')) : 'anteprima: muovi una manopola o scegli un animale') + '</div>';
+  return '<div class="bs-pf">' + fila +
+    '<div class="bs-hero"><div>' + disegno(aid, agitazione(m), 96, nuovo) + '</div><div><div class="bs-hn">' + A.nome.toUpperCase() + (ritoccato(b) ? ' <span class="bs-ed">✎</span>' : '') + '</div>' +
+      (ad ? '<div class="bs-ad' + (ad.ok ? '' : ' no') + '">' + (ad.ok ? '★ ' : '⚠ ') + h(ad.testo.toUpperCase()) + '</div>' : '') + '<div class="bs-tgs">' + etichette(m) + '</div></div>' + esagono(m) + '</div>' +
+    stat + avvisoSmart(b) + manopole(b, m) +
+    UI.sez('bpr' + id, '📜 Resoconto completo', '6 frasi', () => '<div class="bs-pfn">' + R.frasi.map(h).join('<br>') + '<br><b>Adatto a:</b> ' + h(R.adatto) + '<br><b>Rischio:</b> ' + h(R.rischio) + '</div>') +
+    UI.sez('bpv' + id, '🔢 Valori esatti', 'rischio ' + String(R.valori.rischioPct).replace('.', ',') + '% · trailing ' + String(R.valori.distAtr).replace('.', ',') + ' ATR', () => valori(R.valori, b)) +
+    salvati(b) + nota(b) + '</div>';
 }
+function valori(v, b) {
+  const rr = P.rrMin(v.esigenza, b.strategia), x = n => String(n).replace('.', ',');
+  return '<div class="bs-pfn">rischio per operazione ' + x(v.rischioPct) + '% · posizioni max ' + v.posMax + '<br>guadagno minimo ' + x(rr) + '× il rischio (' + h(BS.strategie.ELENCO[b.strategia].nome) + ')' +
+    '<br>pareggio a +' + x(v.pareggioAtr) + ' ATR · trailing a +' + x(v.trailingAtr) + ' ATR, distanza ' + x(v.distAtr) + ' ATR' + (v.libero ? ' · obiettivo libero' : '') +
+    '<br>tempo massimo ' + v.scadenzaCandele + ' candele · ordine limite ' + v.scadenzaOre + ' h<br>BTC in ribasso −' + v.mercatoPct + '% · freno del giorno ' + x(v.frenoGiornoPct) + '% · simili max ' + v.gruppoMax + ' · impatto max ' + x(v.impattoPct) + '%</div>';
+}
+function nota(b) {
+  return b.profilo.mano ? '<div class="bs-lk">✎ modificato a mano: le altre sezioni sono libere · tocca un animale per tornare al profilo</div>'
+    : '<div class="bs-lk">🔒 Nelle altre sezioni rischio, posizioni, pareggio, trailing, tempo e smart li <b>decide il profilo</b> · <span class="bs-lnk" data-az="prMano" data-bot="' + b.id + '">✎ modifica a mano</span></div>';
+}
+function avvisoSmart(b) { return b.smart && b.smart.attivo ? '' : '<div class="bs-lk">⚠ gestione smart spenta: rischio e prudenza del profilo non sono applicati · <span class="bs-lnk" data-az="prSmart" data-bot="' + b.id + '">riaccendi</span></div>'; }
 function manopole(b, m) {
-  return '<div class="bs-knobs">' + P.MANOPOLE.map((M, i) => '<div class="bs-knob"><span class="bs-kn">' + M.ico + ' ' + M.nome + UI.qm(M.aiuto) + '</span>' +
-    '<button data-az="prPasso" data-bot="' + b.id + '" data-i="' + i + '" data-d="-5">−</button><input type="range" min="0" max="100" step="1" value="' + m[i] + '" data-prk="' + i + '" data-bot="' + b.id + '" style="--v:' + m[i] + '%">' +
-    '<button data-az="prPasso" data-bot="' + b.id + '" data-i="' + i + '" data-d="5">+</button><b class="bs-kv" id="kv' + b.id + '_' + i + '">' + m[i] + '</b></div>').join('') + '</div>';
+  return '<div class="bs-knobs">' + P.MANOPOLE.map((M, i) => '<div class="bs-knob"><span class="bs-kn">' + M.ico + ' ' + M.nome + '</span>' +
+    '<button data-az="prPasso" data-bot="' + b.id + '" data-i="' + i + '" data-d="-5">−</button><span class="bs-kr"><input type="range" min="0" max="100" step="1" value="' + m[i] + '" data-prk="' + i + '" data-bot="' + b.id + '" style="--v:' + m[i] + '%;--b:' + (0.35 + 0.65 * m[i] / 100).toFixed(2) + '"></span>' +
+    '<button data-az="prPasso" data-bot="' + b.id + '" data-i="' + i + '" data-d="5">+</button><b class="bs-kv" id="kv' + b.id + '_' + i + '">' + m[i] + '</b>' + UI.qm(M.aiuto) + '</div>').join('') + '</div>';
 }
 function salvati(b) {
   const L = BS.app.S.impostazioni.profili || [];
-  return '<div class="bs-riga" style="margin-top:6px;gap:6px;flex-wrap:wrap"><input class="bs-in" id="prn' + b.id + '" placeholder="nome del profilo" style="flex:1;min-width:120px">' +
-    '<button class="bs-q" data-az="prSalva" data-bot="' + b.id + '">💾 SALVA</button></div>' +
-    (L.length ? '<div class="bs-chips" style="margin-top:4px">' + L.map((p, i) => '<span data-az="prUsa" data-bot="' + b.id + '" data-i="' + i + '">' + (p.cam ? '🦎' : P.ANIMALI[P.vicino(p.m).id].ico) + ' ' + h(p.nome) +
-      '<b data-az="prTogli" data-i="' + i + '">✕</b></span>').join('') + '</div>' : '');
+  return '<div class="bs-riga bs-psv"><input class="bs-in" id="prn' + b.id + '" placeholder="nome del profilo"><button class="bs-q" data-az="prSalva" data-bot="' + b.id + '">💾 SALVA</button></div>' +
+    (L.length ? '<div class="bs-chips" style="margin-top:4px">' + L.map((p, i) => '<span data-az="prUsa" data-bot="' + b.id + '" data-i="' + i + '">' + (p.cam ? '🦎' : P.ANIMALI[P.vicino(p.m).id].ico) + ' ' + h(p.nome) + '<b data-az="prTogli" data-i="' + i + '">✕</b></span>').join('') + '</div>' : '');
 }
 UI.profiloSez = b => {
-  const pr = b.profilo, des = !pr ? 'nessuno' : pr.tipo === 'camaleonte' ? '🦎 Camaleonte' : (() => { const v = P.vicino(pr.m), a = P.ANIMALI[pr.animale && !v.ritoccato ? pr.animale : v.id]; return a.ico + ' ' + a.nome + (v.ritoccato || P.personalizzato(b) ? ' ✎' : ''); })();
-  return UI.sez('bp' + b.id, '🐾 Profilo', des, () => sezione(b), true);
+  const aid = nomeAni(b), A = aid === 'camaleonte' ? P.CAMALEONTE : aid ? P.ANIMALI[aid] : null;
+  return UI.sez('bp' + b.id, '🐾 Profilo', A ? A.ico + ' ' + A.nome + (ritoccato(b) ? ' ✎' : '') : 'nessuno', () => sezione(b), true);
 };
-UI.chipProfilo = b => { const pr = b.profilo; if (!pr) return ''; if (pr.tipo === 'camaleonte') return '<span class="bs-pp">🦎 Camaleonte</span>';
-  const v = P.vicino(pr.m), a = P.ANIMALI[pr.animale && !v.ritoccato ? pr.animale : v.id]; return '<span class="bs-pp">' + a.ico + ' ' + a.nome + (v.ritoccato || P.personalizzato(b) ? ' ✎' : '') + '</span>'; };
+UI.chipProfilo = b => { const aid = nomeAni(b); if (!aid) return ''; const A = aid === 'camaleonte' ? P.CAMALEONTE : P.ANIMALI[aid]; return '<span class="bs-pp">' + A.ico + ' ' + A.nome + (ritoccato(b) ? ' ✎' : '') + '</span>'; };
+// REGOLA DEL CAPO UNICO: le altre sezioni chiedono qui se sono bloccate
+UI.bloccoProfilo = b => { const pr = b.profilo; if (!pr || pr.mano) return ''; const aid = nomeAni(b), A = aid === 'camaleonte' ? P.CAMALEONTE : P.ANIMALI[aid];
+  return '🔒 deciso ' + (aid === 'camaleonte' ? 'dal 🦎 Camaleonte a ogni acquisto' : 'dal profilo ' + A.ico + ' ' + A.nome); };
+UI.bloccato = (b, html) => { const t = UI.bloccoProfilo(b); if (!t) return html;
+  return '<div class="bs-lk">' + t + ' · <span class="bs-lnk" data-az="prMano" data-bot="' + b.id + '">✎ modifica a mano</span></div><div class="bs-bloc">' + html + '</div>'; };
 
 // ---------- applicare ----------
-function applica(b, m, animale) {
+async function confermaReale(b, id) {
+  if (b.modo !== 'reale' || !['leone', 'squalo'].includes(id) || ['leone', 'squalo'].includes(nomeAni(b))) return true;
+  const A = P.ANIMALI[id];
+  if (!(await UI.chiedi({titolo: A.ico + ' ' + A.nome + ' in REALE', testo: 'Questo profilo punta forte e protegge tardi: con soldi veri le perdite possono essere grandi. Vuoi continuare?', ok: 'CONTINUA', rosso: true}))) return false;
+  return UI.chiedi({titolo: 'Seconda conferma', testo: 'Confermi ' + A.nome + ' su ' + b.nome + ' con soldi veri?', ok: 'CONFERMO', rosso: true});
+}
+async function applica(b, m, animale) {
+  if (!(await confermaReale(b, animale || P.vicino(m).id))) { UI.render(); return false; }
   const prova = u.copia(b); P.applica(prova, m, animale);
   const e = BS.config.controllaBot(prova); if (e.length) { UI.avvisa(e[0]); return false; }
-  P.applica(b, m, animale); BS.app.salva(); UI.botCambiato(b); anteprima(b); UI.render(); return true;
+  const prima = nomeAni(b); P.applica(b, m, animale);
+  if (nomeAni(b) !== prima) UI.V.disegna = {b: b.id, t: Date.now()};
+  BS.app.salva(); UI.botCambiato(b); anteprima(b); UI.render(); return true;
 }
-// ANTEPRIMA: stesso profilo provato in pochi secondi sulle candele delle crypto del bot (massimo 6), con le stesse regole del bot
 const CACHE = {};
 let attesa = 0;
 function anteprima(b) {
   clearTimeout(attesa);
   attesa = setTimeout(async () => {
-    const S = BS.app.S, id = b.id, st = b.strategia, prima = UI.V.anteprima[id] && UI.V.anteprima[id].ris;
-    UI.V.anteprima[id] = {stato: 'calcolo', ris: prima}; UI.aggiorna();
+    const S = BS.app.S, id = b.id, st = b.strategia, vecchia = UI.V.anteprima[id], prima = vecchia && vecchia.ris && vecchia.ris.n ? vecchia.ris : vecchia && vecchia.prima;
+    UI.V.anteprima[id] = {stato: 'calcolo', ris: vecchia && vecchia.ris, prima}; UI.aggiorna();
     const v = P.valori(b.profilo.m), o = {strategia: st, param: BS.strategie.parametri(st, S.impostazioni.paramStrategie[st]), ordine: Object.assign({}, b.ordine, {scadenzaOre: v.scadenzaOre}),
-      uscite: P.uscite(b.uscite, v), costi: S.impostazioni.costi, rrMin: v.rrMin};
+      uscite: P.uscite(b.uscite, v), costi: S.impostazioni.costi, esigenza: v.esigenza};
     const L = b.universo.lista.filter(x => !BS.universi.vietato(S, b, x)).slice(0, 6), pnl = []; let giorni = 0, nc = 0;
     for (const x of L) {
       const k = x.sym + '|' + b.tf; let c = CACHE[k] && Date.now() - CACHE[k].t < 10 * 60e3 ? CACHE[k].c : null;
@@ -93,26 +125,24 @@ function anteprima(b) {
       if (!c || c.length < 100) continue;
       try { const r = BS.prova.provaRapida(c, o); r.trade.forEach(t => pnl.push(t.pnlPct)); nc++; giorni = Math.max(giorni, (c[c.length - 1].t - c[0].t) / 864e5); } catch (e) { /* niente */ }
     }
-    const n = pnl.length, vinte = pnl.filter(x => x > 0).length, med = n ? pnl.reduce((a, x) => a + x, 0) / n : 0, peg = n ? Math.min(...pnl) : 0;
-    const ris = {n, vp: n ? Math.round(vinte / n * 100) : 0, med, peg};
-    const f = x => (x >= 0 ? '+' : '') + x.toFixed(2).replace('.', ',') + '%';
-    const testo = !nc ? 'Anteprima non disponibile: nessuna candela scaricabile ora.' : 'Anteprima sul passato (~' + Math.round(giorni) + ' giorni, ' + nc + ' crypto, costi inclusi): ' + n + ' operazioni' +
-      (n ? ' · ' + ris.vp + '% vincenti · media ' + f(med) + ' · peggiore ' + f(peg) : '') +
-      (prima ? ' · prima: ' + prima.n + ' op, ' + prima.vp + '% vincenti, media ' + f(prima.med) : '') + '. È un test veloce, non una previsione: il giudizio vero lo dà il Lab.';
-    UI.V.anteprima[id] = {stato: 'ok', testo, ris}; UI.aggiorna();
+    const n = pnl.length, ris = {n, vp: n ? Math.round(pnl.filter(x => x > 0).length / n * 100) : 0, med: n ? pnl.reduce((a, x) => a + x, 0) / n : 0, peg: n ? Math.min(...pnl) : 0};
+    UI.V.anteprima[id] = {stato: 'ok', ris, prima, giorni: Math.round(giorni), nc, testo: !nc ? 'anteprima non disponibile: nessuna candela scaricabile ora' : n ? '' : 'anteprima: nessuna operazione con questo profilo (~' + Math.round(giorni) + ' giorni, ' + nc + ' crypto)'};
+    UI.aggiorna();
   }, 900);
 }
-UI.profiloInput = el => { const s = document.getElementById('kv' + el.dataset.bot + '_' + el.dataset.prk); if (s) s.textContent = el.value; el.style.setProperty('--v', el.value + '%'); };
+UI.profiloInput = el => { const s = document.getElementById('kv' + el.dataset.bot + '_' + el.dataset.prk); if (s) s.textContent = el.value; el.style.setProperty('--v', el.value + '%'); el.style.setProperty('--b', (0.35 + 0.65 * el.value / 100).toFixed(2)); };
 UI.profiloCambia = el => { const b = trovaBot(el.dataset.bot); if (!b) return; const m = (b.profilo && b.profilo.m ? b.profilo.m : P.ANIMALI.lupo.m).slice(); m[+el.dataset.prk] = +el.value; applica(b, m, null); };
 Object.assign(UI.azioni, {
-  prAnimale: el => {
+  prAnimale: async el => {
     const b = trovaBot(el.dataset.bot), v = el.dataset.v; if (!b) return;
     if (!v) { P.togli(b); BS.app.salva(); UI.botCambiato(b); UI.render(); return; }
-    if (v === 'camaleonte') { P.camaleonte(b); BS.app.salva(); UI.botCambiato(b); UI.render(); return; }
-    applica(b, P.ANIMALI[v].m.slice(), v);
+    if (v === 'camaleonte') { P.camaleonte(b); UI.V.disegna = {b: b.id, t: Date.now()}; BS.app.salva(); UI.botCambiato(b); UI.render(); return; }
+    await applica(b, P.ANIMALI[v].m.slice(), v);
   },
   prPasso: el => { const b = trovaBot(el.dataset.bot); if (!b) return; const m = (b.profilo && b.profilo.m ? b.profilo.m : P.ANIMALI.lupo.m).slice(), i = +el.dataset.i;
     m[i] = Math.max(0, Math.min(100, m[i] + (+el.dataset.d))); applica(b, m, null); },
+  prMano: el => { const b = trovaBot(el.dataset.bot); if (!b || !b.profilo) return; b.profilo.mano = true; BS.app.salva(); UI.render(); },
+  prSmart: el => { const b = trovaBot(el.dataset.bot); if (!b) return; b.smart.attivo = true; BS.app.salva(); UI.botCambiato(b); UI.render(); },
   prSalva: el => {
     const b = trovaBot(el.dataset.bot), inp = document.getElementById('prn' + el.dataset.bot), nome = (inp && inp.value || '').trim().slice(0, 24);
     if (!b || !b.profilo) { UI.avvisa('Scegli prima un animale o muovi una manopola'); return; }
@@ -121,9 +151,9 @@ Object.assign(UI.azioni, {
     const j = L.findIndex(x => x.nome === nome); if (j >= 0) L[j] = p; else L.push(p);
     BS.app.salva(); UI.avvisa('Profilo «' + nome + '» salvato', true); UI.render();
   },
-  prUsa: el => { const b = trovaBot(el.dataset.bot), p = (BS.app.S.impostazioni.profili || [])[+el.dataset.i]; if (!b || !p) return;
-    if (p.cam) { P.camaleonte(b); BS.app.salva(); UI.botCambiato(b); UI.render(); } else applica(b, p.m.slice(), null); },
+  prUsa: async el => { const b = trovaBot(el.dataset.bot), p = (BS.app.S.impostazioni.profili || [])[+el.dataset.i]; if (!b || !p) return;
+    if (p.cam) { P.camaleonte(b); BS.app.salva(); UI.botCambiato(b); UI.render(); } else await applica(b, p.m.slice(), null); },
   prTogli: el => { const L = BS.app.S.impostazioni.profili || []; L.splice(+el.dataset.i, 1); BS.app.salva(); UI.render(); }
 });
-BS.uiProfili = {DIS, esagono, disegno};
+BS.uiProfili = {DIS, esagono, disegno, etichette};
 })(globalThis.BS = globalThis.BS || {});

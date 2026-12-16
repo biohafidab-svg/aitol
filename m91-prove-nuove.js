@@ -504,12 +504,14 @@ P.push(
     const P = BS.profili; let casi = 0;
     for (let a = 0; a <= 100; a += 25) for (let b = 0; b <= 100; b += 50) for (let c = 0; c <= 100; c += 25) for (let d = 0; d <= 100; d += 50) {
       const m = [a, b, c, d, (a + c) % 101, (b + d) % 101], v = P.valori(m), bot = BS.config.nuovoBot(); P.applica(bot, m);
-      atteso(v.trailingAtr >= v.pareggioAtr + 0.5 && v.pareggioAtr > 0 && v.distAtr > 0 && v.rrMin >= 1 && v.posMax >= 2, 'valori incoerenti per ' + m);
+      atteso(v.trailingAtr >= v.pareggioAtr + 0.5 && v.pareggioAtr > 0 && v.distAtr > 0 && P.rrMin(v.esigenza, 'trend') >= 1 && P.rrMin(v.esigenza, 'rimbalzo') >= 0.8 && P.rrMin(v.esigenza, 'rimbalzo') <= P.rrMin(v.esigenza, 'trend') && v.posMax >= 2, 'valori incoerenti per ' + m);
       const e = BS.config.controllaBot(bot); atteso(!e.length, 'impostazioni rifiutate per ' + m + ': ' + e[0]); casi++;
     }
     for (const id in P.ANIMALI) { atteso(P.vicino(P.ANIMALI[id].m).id === id, 'l\'animale ' + id + ' non riconosce se stesso'); const r = P.resoconto(P.ANIMALI[id].m, id); atteso(r.frasi.length === 6 && !/NaN|undefined/.test(r.frasi.join(' ')), 'resoconto di ' + id); }
     const bot = BS.config.nuovoBot(); P.applica(bot, P.ANIMALI.leone.m, 'leone');
-    atteso(!P.personalizzato(bot) && bot.smart.attivo && bot.rrMin > 0, 'profilo leone non scritto');
+    atteso(!P.personalizzato(bot) && bot.smart.attivo && bot.soldi.importoModo === 'rischio', 'profilo leone non scritto');
+    const t2 = BS.config.nuovoBot(); P.applica(t2, P.ANIMALI.lupo.m, 'lupo'); t2.uscite.trailing.attivo = false; atteso(P.personalizzato(t2), 'trailing spento a mano non riconosciuto (✎)');
+    const t3 = BS.config.nuovoBot(); BS.config.applicaLivello(t3, 'prudente'); const pm = t3.soldi.posMax; P.applica(t3, P.ANIMALI.squalo.m, 'squalo'); P.togli(t3); atteso(t3.soldi.posMax === pm && t3.soldi.livello === 'prudente', 'togliendo l\'animale non torna il livello di prima');
     bot.uscite.trailing.distAtr = 3.3; atteso(P.personalizzato(bot), 'ritocco a mano non riconosciuto (✎)');
     const al = P.ANIMALI.aquila.m, pi = P.ANIMALI.leone.m;
     atteso(P.valori(al).distAtr > P.valori(pi).distAtr && P.valori(P.ANIMALI.tartaruga.m).rischioPct < P.valori(pi).rischioPct, 'animali non coerenti col loro carattere');
@@ -529,6 +531,23 @@ P.push(
     await BS.motore.compra(ctx, b2, {sym: 'BUSDT', nome: 'B', tf: '1h', sig: {livelli: {tipo: 'prezzo', stop: 96, obiettivo: 102}}, atr: 2, tCandela: 0, motivo: 'prova'}, 100);
     atteso(!b2.posizioni.length && S.log.some(l => /esigenza del profilo/.test(l.testo)), 'il Gufo doveva scartare un segnale con guadagno/rischio 0,5');
     return 'Aquila in salita · Tartaruga in discesa · uscite per posizione · esigenza';
+  }}
+,
+  {nome: 'Conflitti profilo/strategia risolti: l\'orizzonte comanda; esigenza rispetto alla strategia; importo troppo piccolo spiegato', async fn() {
+    const U = BS.profili.uscite(BS.config.nuovoBot().uscite, BS.profili.valori(BS.profili.ANIMALI.formica.m));
+    atteso(!BS.uscite.scaduta({candele: U.scadenzaCandele + 5, maxCandele: 90}, U), 'il tempo massimo dell\'animale ha chiuso prima dell\'orizzonte');
+    atteso(BS.uscite.scaduta({candele: 90, maxCandele: 90, trailingAttivo: true}, U), 'a fine orizzonte doveva chiudere');
+    const es = BS.profili.ANIMALI.tartaruga.m[1];
+    atteso(BS.profili.rrMin(es, 'capitolazione') < BS.profili.rrMin(es, 'trend') && BS.profili.rrMin(es, 'capitolazione') <= 1.5, 'esigenza non relativa alla strategia');
+    const c = BS.prove.piatte(300, 100), {S, ctx} = BS.prove.ambiente({candele: {AUSDT: c}, prezzi: {AUSDT: 100}}), b = BS.prove.bot(S, {strategia: 'capitolazione', tf: '1h'});
+    BS.profili.applica(b, BS.profili.ANIMALI.tartaruga.m, 'tartaruga'); b.soldi.budget = 1000;
+    await BS.motore.compra(ctx, b, {sym: 'AUSDT', nome: 'A', tf: '1h', sig: {strategia: 'capitolazione', dimensione: 0.5, livelli: {tipo: 'prezzo', stop: 96, obiettivo: 105.5}}, atr: 2, tCandela: 0, motivo: 'prova'}, 100);
+    atteso(b.posizioni.length === 1, 'la Tartaruga doveva lasciar passare una Capitolazione con guadagno 1,3× il rischio');
+    const b2 = BS.prove.bot(S, {strategia: 'trend', tf: '1h'}); b2.smart.attivo = true; b2.smart.rischioPct = 0.05; b2.soldi.budget = 100; S.mercato.btcRibasso = true; b2.smart.mercatoPct = 75;
+    S.prezzi = {}; await BS.motore.compra(ctx, b2, {sym: 'BUSDT', nome: 'B', tf: '1h', sig: {dimensione: 0.5, livelli: {tipo: 'prezzo', stop: 96, obiettivo: 110}}, atr: 2, tCandela: 0, motivo: 'prova'}, 100);
+    S.mercato.btcRibasso = false;
+    atteso(S.log.some(l => /importo troppo piccolo dopo le riduzioni/.test(l.testo)), 'messaggio sull\'importo troppo piccolo mancante');
+    return 'orizzonte · Tartaruga compra la Capitolazione chiara · riduzioni spiegate';
   }}
 );
 })(globalThis.BS = globalThis.BS || {});

@@ -40,12 +40,23 @@ function valori(m) {
   const pareggio = r2(lerp(1.5, 0.6, pr)), trailing = r2(Math.max(pareggio + 0.5, lerp(3, 1.5, pr)));
   return {
     rischioPct: r2(lerp(0.5, 2, pu)), posMax: Math.round(lerp(2, 6, pu)),
-    rrMin: r2(lerp(1, 2.5, es)),
+    esigenza: es,
     pareggioAtr: pareggio, trailingAtr: trailing,
     distAtr: r2(lerp(1, 2.5, re)), libero: re >= 40,
     scadenzaCandele: Math.round(lerp(24, 96, pa)), scadenzaOre: scegliScad(pa),
     mercatoPct: Math.round(lerp(0, 75, pd)), frenoGiornoPct: r2(lerp(10, 3, pd)), gruppoMax: Math.round(lerp(4, 1, pd)), impattoPct: r2(lerp(2, 0.5, pd))
   };
+}
+// 🔍 esigenza rispetto alla strategia: con obiettivo vicino (Rimbalzo, Capitolazione) la scala è più bassa, così un animale esigente
+// resta esigente ma non scarta tutti i loro segnali
+const vicinoOb = st => !!(BS.strategie && BS.strategie.ELENCO[st] && BS.strategie.ELENCO[st].obVicino);
+function rrMin(esigenza, strategia) { return vicinoOb(strategia) ? r2(lerp(0.8, 1.5, esigenza)) : r2(lerp(1, 2.5, esigenza)); }
+// strategie e animali che stanno bene insieme (★); con obiettivo vicino un animale molto esigente scarta molti segnali (⚠)
+const CONSIGLIATI = {trend: ['aquila', 'lupo'], slancio: ['aquila', 'lupo'], rimbalzo: ['formica', 'volpe'], rottura: ['lupo', 'leone'], capitolazione: ['tartaruga', 'volpe'], rimbalzoLungo: ['gufo'], opportunista: ['lupo']};
+function adatto(id, strategia, m) {
+  if ((CONSIGLIATI[strategia] || []).includes(id)) return {ok: true, testo: 'adatto a ' + (BS.strategie.ELENCO[strategia] || {nome: strategia}).nome.replace(/^\S+ /, '')};
+  if (vicinoOb(strategia) && m[1] >= 67) return {ok: false, testo: 'con ' + BS.strategie.ELENCO[strategia].nome.replace(/^\S+ /, '') + ' scarterà molti segnali (obiettivo vicino)'};
+  return null;
 }
 // uscite di una posizione con questi valori (partendo da quelle del bot)
 function uscite(U, v) {
@@ -60,13 +71,14 @@ function smart(Sm, v) { return Object.assign({}, Sm || {}, {attivo: true, rischi
 // scrive il profilo nel bot (le manopole restano salvate per rimetterle dove erano)
 function applica(bot, m, animale) {
   const v = valori(m);
+  if (!bot.profilo || bot.profilo.tipo !== 'manopole') bot.livelloPrima = bot.soldi.livello;
   bot.profilo = {tipo: 'manopole', m: m.slice(), animale: animale || vicino(m).id};
-  bot.smart = smart(bot.smart, v); bot.soldi.posMax = v.posMax; bot.rrMin = v.rrMin;
+  bot.smart = smart(bot.smart, v); bot.soldi.posMax = v.posMax; bot.soldi.importoModo = 'rischio'; bot.soldi.rischioPct = v.rischioPct;
   bot.uscite = uscite(bot.uscite, v); bot.ordine.scadenzaOre = v.scadenzaOre;
   return v;
 }
-function camaleonte(bot) { bot.profilo = {tipo: 'camaleonte', m: (bot.profilo && bot.profilo.m) || ANIMALI.lupo.m.slice()}; bot.rrMin = 0; bot.smart = smart(bot.smart, valori(ANIMALI.lupo.m)); }   // base del Lupo per freno e mercato; ogni acquisto poi usa il suo animale
-function togli(bot) { bot.profilo = null; bot.rrMin = 0; }
+function camaleonte(bot) { bot.profilo = {tipo: 'camaleonte', m: (bot.profilo && bot.profilo.m) || ANIMALI.lupo.m.slice()}; bot.smart = smart(bot.smart, valori(ANIMALI.lupo.m)); }   // base del Lupo per freno e mercato; ogni acquisto poi usa il suo animale
+function togli(bot) { bot.profilo = null; if (bot.livelloPrima && BS.config.applicaLivello) BS.config.applicaLivello(bot, bot.livelloPrima); delete bot.livelloPrima; }
 // animale più vicino alle manopole; «ritoccato» se non coincide
 function vicino(m) {
   let best = null;
@@ -77,7 +89,7 @@ function vicino(m) {
 function personalizzato(bot) {
   if (!bot.profilo || bot.profilo.tipo !== 'manopole') return false;
   const v = valori(bot.profilo.m), U = bot.uscite, S = bot.smart || {}, ug = (a, b) => Math.abs(a - b) < 1e-6;
-  return !(ug(S.rischioPct, v.rischioPct) && bot.soldi.posMax === v.posMax && ug(bot.rrMin || 0, v.rrMin) && ug(U.pareggio.attivaAtr, v.pareggioAtr) && ug(U.trailing.attivaAtr, v.trailingAtr)
+  return !(ug(S.rischioPct, v.rischioPct) && bot.soldi.posMax === v.posMax && U.pareggio.attivo && U.trailing.attivo && U.stop.modo === 'strategia' && U.obiettivo.modo === 'strategia' && ug(U.pareggio.attivaAtr, v.pareggioAtr) && ug(U.trailing.attivaAtr, v.trailingAtr)
     && ug(U.trailing.distAtr, v.distAtr) && !!U.trailing.libero === v.libero && U.scadenzaCandele === v.scadenzaCandele && bot.ordine.scadenzaOre === v.scadenzaOre && U.prot === 'atr'
     && ug(S.mercatoPct, v.mercatoPct) && ug(S.frenoGiornoPct, v.frenoGiornoPct) && S.gruppoMax === v.gruppoMax && ug(S.impattoPct, v.impattoPct) && S.attivo);
 }
@@ -106,11 +118,11 @@ function perAcquisto(bot, d, S) {
 
 // RESOCONTO in parole semplici (tendenze, non promesse)
 function livello(x) { return x < 34 ? 0 : x < 67 ? 1 : 2; }
-function resoconto(m, idAnimale) {
-  const v = valori(m), [pu, es, pr, re, pa, pd] = m.map(livello), a = ANIMALI[idAnimale] || ANIMALI[vicino(m).id];
+function resoconto(m, idAnimale, strategia) {
+  const v = valori(m), rr = rrMin(m[1], strategia), [pu, es, pr, re, pa, pd] = m.map(livello), a = ANIMALI[idAnimale] || ANIMALI[vicino(m).id];
   const f = [
     ['Punta poco', 'Punta in modo moderato', 'Punta forte'][pu] + ' (' + String(v.rischioPct).replace('.', ',') + '% del budget per operazione, fino a ' + v.posMax + ' posizioni).',
-    ['Compra spesso, anche con segnali medi', 'Compra quando il segnale è discreto', 'Compra poco, solo occasioni chiare'][es] + ' (guadagno previsto almeno ' + String(v.rrMin).replace('.', ',') + ' volte il rischio).',
+    ['Compra spesso, anche con segnali medi', 'Compra quando il segnale è discreto', 'Compra poco, solo occasioni chiare'][es] + ' (guadagno previsto almeno ' + String(rr).replace('.', ',') + ' volte il rischio' + (vicinoOb(strategia) ? ', scala per obiettivo vicino' : '') + ').',
     ['Protegge tardi: alcune operazioni partite bene possono finire in perdita', 'Protegge a metà strada', 'Protegge subito: pareggio presto, ma esce spesso con piccoli guadagni'][pr] + ' (pareggio a +' + String(v.pareggioAtr).replace('.', ',') + ' ATR, trailing a +' + String(v.trailingAtr).replace('.', ',') + ' ATR).',
     ['Lascia correre poco: incassa presto', 'Lascia correre il giusto', 'Lascia correre molto: nei trend lunghi resta dentro, nelle correzioni restituisce una parte'][re] + ' (trailing a ' + String(v.distAtr).replace('.', ',') + ' ATR dal massimo' + (v.libero ? ', obiettivo libero' : '') + ').',
     ['Poco paziente: chiude presto le posizioni ferme', 'Pazienza normale', 'Molto paziente: tiene a lungo le posizioni ferme'][pa] + ' (tempo massimo ' + v.scadenzaCandele + ' candele, limite valido ' + v.scadenzaOre + ' h).',
@@ -118,5 +130,5 @@ function resoconto(m, idAnimale) {
   ];
   return {animale: a, frasi: f, adatto: a.adatto, rischio: a.rischio, valori: v};
 }
-BS.profili = {MANOPOLE, ANIMALI, CAMALEONTE, valori, uscite, smart, applica, camaleonte, togli, vicino, personalizzato, regime, perAcquisto, resoconto};
+BS.profili = {rrMin, adatto, CONSIGLIATI, MANOPOLE, ANIMALI, CAMALEONTE, valori, uscite, smart, applica, camaleonte, togli, vicino, personalizzato, regime, perAcquisto, resoconto};
 })(globalThis.BS = globalThis.BS || {});

@@ -72,7 +72,12 @@ function impostazioniBot(b) {
       '<div class="bs-chips">' + (L.length ? L.map(x => '<span' + (String(x.sym).startsWith('sol:') ? ' data-az="semaforo" data-mint="' + h(x.mint) + '"' : '') + '>' + ic(x) + h(x.nome) + '<b data-az="togliCrypto" data-bot="' + id + '" data-sym="' + h(x.sym) + '">✕</b></span>').join('') : '<span class="mut">' + vuotaDex(b) + '</span>') + '</div>' +
       '<div class="bs-f" style="margin-top:7px"><label class="bs-lungo"><span class="bs-lt">aggiungi crypto · nome o indirizzo' + UI.qm('Scrivi il nome (es. JUP) o incolla l\'indirizzo (mint). Risultati da Binance e da Jupiter (✓ = verificata). Il bot salva e usa sempre l\'INDIRIZZO, mai il nome: due token possono avere lo stesso nome. Le crypto solo-Solana hanno il semaforo anti-truffa (🟢🟡🔴, tocca per i motivi): con 🔴 il bot non compra.') + '</span>' +
       '<input class="bs-inp" data-cerca="' + id + '" placeholder="es. JUP oppure indirizzo" autocomplete="off" autocapitalize="off"></label></div><div id="sugg' + id + '"></div>'; };
-  const soldi = () => UI.seg('', S.livello, Object.keys(BS.LIVELLI).map(k => [k, BS.LIVELLI[k].icona + ' ' + BS.LIVELLI[k].nome]), 'livello', ' data-bot="' + id + '"') +
+  const lockP = UI.bloccoProfilo(b);
+  const soldiLock = () => '<div class="bs-f">' + UI.campo('budget $', B('soldi.budget'), S.budget, {tipo: 'num', aiuto: 'Soldi massimi che questo bot può impegnare.'}) +
+    UI.campo('freno: perdita max $', B('soldi.frenoUsd'), S.frenoUsd, {tipo: 'num', aiuto: 'Se la perdita totale (chiusa + ancora aperta) arriva qui, il bot non compra più. Le uscite continuano sempre.'}) + '</div>' +
+    UI.ck('al freno vendi tutto', B('soldi.vendiAlFreno'), S.vendiAlFreno, 'Se acceso, quando scatta il freno vende anche le posizioni aperte.') +
+    UI.bloccato(b, '<div style="font-size:12px">posizioni max ' + S.posMax + ' · importo dal rischio ' + String((b.smart || {}).rischioPct).replace('.', ',') + '% (max ' + u.usd(S.budget / Math.max(1, S.posMax)) + ' per operazione)</div>');
+  const soldi = () => lockP ? soldiLock() : UI.seg('', S.livello, Object.keys(BS.LIVELLI).map(k => [k, BS.LIVELLI[k].icona + ' ' + BS.LIVELLI[k].nome]), 'livello', ' data-bot="' + id + '"') +
     '<div class="bs-f">' + UI.campo('budget $', B('soldi.budget'), S.budget, {tipo: 'num', aiuto: 'Soldi massimi che questo bot può impegnare. I guadagni non aumentano l\'esposizione; le perdite la riducono.'}) +
     UI.campo('posizioni max', B('soldi.posMax'), S.posMax, {tipo: 'int', aiuto: 'Posizioni aperte + ordini limite in attesa.'}) + '</div>' +
     UI.seg(B('soldi.importoModo'), S.importoModo, [['fisso', 'importo fisso'], ['rischio', 'in base al rischio %']]) +
@@ -103,9 +108,9 @@ function impostazioniBot(b) {
     (st.esci ? UI.ck('uscita a regola della strategia', B('uscite.regola'), U.regola, st.id === 'trend' ? 'Esce anche quando la media 20 scende sotto la 50 (fine del trend).' : 'Esce anche quando la candela chiude sotto la media 20.') : '');
   return UI.profiloSez(b) + UI.sez('bs' + id, '🎯 Strategia e ordine', h(st.nome) + ' · ' + b.tf, strategia) +
     UI.sez('bu' + id, '🪙 Crypto', b.universo.lista.length + ' · ' + h((BS.UNIVERSI[b.universo.tipo] || {nome: ''}).nome.replace(/^\S+ /, '')), crypto) +
-    UI.sez('bg' + id, '🛡 Gestione smart', Sm.attivo ? 'accesa' : 'spenta', smart) +
-    UI.sez('bm' + id, '💰 Soldi e rischio', u.usd(S.budget) + ' · ' + (S.importoModo === 'fisso' ? u.usd(S.importo) : S.rischioPct + '%'), soldi) +
-    UI.sez('bx' + id, '🛡 Uscite e protezione', [U.pareggio.attivo ? 'pareggio' : '', U.trailing.attivo ? 'trailing' : ''].filter(Boolean).join(' · ') || 'solo stop/obiettivo', uscite);
+    UI.sez('bg' + id, '🛡 Gestione smart', lockP ? '🔒' : Sm.attivo ? 'accesa' : 'spenta', () => UI.bloccato(b, smart())) +
+    UI.sez('bm' + id, '💰 Soldi e rischio', u.usd(S.budget) + ' · ' + (lockP || (Sm.attivo && Sm.rischioPct > 0) ? 'rischio ' + String(Sm.rischioPct).replace('.', ',') + '%' : S.importoModo === 'fisso' ? u.usd(S.importo) : S.rischioPct + '%'), soldi) +
+    UI.sez('bx' + id, '🛡 Uscite e protezione', lockP ? '🔒 profilo' : [U.pareggio.attivo ? 'pareggio' : '', U.trailing.attivo ? 'trailing' : ''].filter(Boolean).join(' · ') || 'solo stop/obiettivo', () => UI.bloccato(b, uscite()));
 }
 
 // riga 🛡 smart: cosa ha fatto oggi la gestione smart
@@ -198,9 +203,10 @@ function card(b) {
     '<span class="bs-stato">' + stato + '</span>' + (att ? '<span class="bs-attivo">' + att + '</span>' : '') +
     '<span class="bs-tkl">oggi <span class="' + UI.k(oggi) + '">' + UI.n(oggi) + '</span> · totale <span class="' + UI.k(tot) + '">' + UI.n(tot) + '</span> USD · Op <b>' + b.nOp + '</b>' + window.tkHtml({sims: simsDi(b)}) + '</span>' +
     '<span class="bs-s">posizioni ' + b.posizioni.length + ' · ' + (b.acceso && BS.app.S.ultimoGiro ? 'controllo ' + UI.fa(now - BS.app.S.ultimoGiro) : 'attività ' + (ultimaAttivita(b) ? UI.fa(now - ultimaAttivita(b)) : 'mai')) + '</span></div>' +
-    rigaRadar(b) + (b.modo === 'reale' && !BS.motore.strategiaConfermata(BS.app.S, b) ? '<div class="bs-gialla"><span>⚠ strategia non confermata</span>' + UI.qm('La strategia di questo bot non è CONFERMATA dal Lab su ' + b.tf + '. È solo un promemoria: non blocca niente.') + '</div>' : '') +
+    rigaRadar(b) + (b.modo === 'reale' && !BS.motore.strategiaConfermata(BS.app.S, b) ? '<div class="bs-gialla"><span>⚠ strategia non confermata</span>' + UI.qm('La strategia di questo bot non è CONFERMATA dal Lab su ' + b.tf + '. È solo un promemoria: non blocca niente.') + '</div>'
+      : b.modo === 'reale' && b.profilo ? '<div class="bs-gialla"><span>⚠ confermata con le uscite base, non con il profilo</span>' + UI.qm('Il Lab ha confermato la strategia usando le uscite base. Il tuo animale gestisce rischio e uscite in modo diverso: guarda l\'anteprima nella sezione Profilo. È solo un promemoria: non blocca niente.') + '</div>' : '') +
     (b.modo === 'reale' && !BS.app.wallet ? '<div class="bs-gialla" style="color:var(--badv);border-color:#5a1d22"><span>🔐 wallet bloccato: il bot NON può comprare né vendere · sbloccalo nella pagina REALE</span></div>' : '') + tabellaLive(b) +
-    '<div class="bs-pl">' + UI.chipProfilo(b) + '<span class="bs-pp">' + h(BS.strategie.ELENCO[b.strategia].nome) + '</span><span class="bs-pp">⏱ ' + b.tf + '</span><span class="bs-pp">⚖️ ' + h(LIVN(b.soldi.livello)) + '</span>' +
+    '<div class="bs-pl">' + UI.chipProfilo(b) + '<span class="bs-pp">' + h(BS.strategie.ELENCO[b.strategia].nome) + '</span><span class="bs-pp">⏱ ' + b.tf + '</span>' + (b.profilo ? '' : '<span class="bs-pp">⚖️ ' + h(LIVN(b.soldi.livello)) + '</span>') +
     '<span class="bs-pp">' + (b.ordine.tipo === 'limite' ? '🎯 Limite' : '🛒 Mercato') + '</span><span class="bs-pp">💰 ' + u.usd(b.soldi.budget).replace(',00', '') + '</span></div>' +
     '<div class="bs-riga"><button class="bs-q bs-pw' + (b.acceso ? ' bs-off' : '') + '" data-az="accendi" data-bot="' + b.id + '">' + (b.acceso ? '⏹ Spegni' : '▶ Accendi') + '</button>' +
     '<button class="bs-q" data-az="vendiTutto" data-bot="' + b.id + '"' + (b.posizioni.length || b.ordini.length ? '' : ' disabled') + '>🧹 Vendi e annulla</button></div>' +

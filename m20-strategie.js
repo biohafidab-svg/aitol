@@ -15,7 +15,7 @@ const par = (def, min, max, passo, nome, aiuto) => ({def, min, max, passo, nome,
 
 const STRATEGIE = {
   rimbalzo: {
-    id: 'rimbalzo', nome: 'Rimbalzo su supporto', ordineConsigliato: 'limite',
+    id: 'rimbalzo', nome: 'Rimbalzo su supporto', ordineConsigliato: 'limite', obVicino: true,
     descr: 'compra vicino a un supporto solido, stop sotto la zona, obiettivo alla resistenza',
     aiuto: 'Cerca la zona di supporto più vicina sotto il prezzo (zone calcolate solo con candele chiuse). Entra se la zona è solida, la probabilità di rottura è bassa e il rapporto rischio/rendimento è almeno quello minimo. Con ordine limite compra sul bordo alto della zona.',
     parametri: {
@@ -122,7 +122,7 @@ const STRATEGIE = {
     esci(A) { return A.close < A.e20[A.i] ? 'sotto la media 20' : null; }
   },
   capitolazione: {
-    id: 'capitolazione', nome: '🩸 Capitolazione', ordineConsigliato: 'mercato',
+    id: 'capitolazione', nome: '🩸 Capitolazione', ordineConsigliato: 'mercato', obVicino: true,
     descr: 'compra dopo un crollo di panico quando la candela gira, metà importo',
     aiuto: 'Per le discese forti. Entra solo se, nelle ultime candele, il prezzo è finito molto sotto la media 20 (in ATR), con RSI bassissimo e volume molto più alto del solito (panico), e la candela attuale GIRA: chiude sopra il massimo della precedente oppure lascia una lunga coda sotto e chiude verde. Compra metà dell\'importo normale, stop sotto il minimo del crollo, obiettivo il ritorno verso la media 20. Comprare durante un crollo resta rischioso: il crollo può continuare.',
     parametri: {

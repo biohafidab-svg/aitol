@@ -308,7 +308,8 @@ async function compraVero(ctx, bot, d, p) {
   const cf = conflitto(S, bot, d.sym, d.mint, d.tf); if (cf) { ctx.log(bot, '⏭ ' + cf, 'info'); return false; }
   const k = S.impostazioni.costi, att = p * (1 + k.slipPct / 100), lv = X().livelliIniziali(Uq, d.sig, att, d.atr);
   if (!lv) { ctx.log(bot, '⏭ ' + d.nome + ': segnale saltato, stop/obiettivo incoerenti col prezzo attuale (o stop troppo lontano)', 'info'); return false; }
-  const rrMin = prof ? prof.v.rrMin : bot.rrMin || 0, rr = (lv.obiettivo - att) / (att - lv.stop);   // 🔍 esigenza del profilo
+  const esi = prof ? prof.v.esigenza : bot.profilo && bot.profilo.tipo === 'manopole' ? bot.profilo.m[1] : null;   // 🔍 esigenza del profilo, misurata rispetto alla strategia del segnale
+  const rrMin = esi == null ? 0 : BS.profili.rrMin(esi, (d.sig && d.sig.strategia) || bot.strategia), rr = (lv.obiettivo - att) / (att - lv.stop);
   if (rrMin > 0 && rr < rrMin * 0.999) { ctx.log(bot, '⏭ ' + d.nome + ': esigenza del profilo, guadagno previsto ' + rr.toFixed(2).replace('.', ',') + '× il rischio (minimo ' + String(rrMin).replace('.', ',') + '×)', 'info'); return false; }
   const ani = prof ? ' · 🦎→' + BS.profili.ANIMALI[prof.id].ico + ' ' + BS.profili.ANIMALI[prof.id].nome + ': ' + prof.perche : '';
   let imp = importo(bot, att, lv.stop), ridotto = '';
@@ -317,13 +318,15 @@ async function compraVero(ctx, bot, d, p) {
     imp = dist > 0 ? u.r6(Math.min(bot.soldi.budget * sm.rischioPct / 100 / dist, bot.soldi.budget / Math.max(1, bot.soldi.posMax), d0)) : null;
     if (!(imp >= 1)) imp = null;
   }
-  if (imp != null && d.sig && d.sig.dimensione > 0 && d.sig.dimensione < 1) imp = u.r6(imp * d.sig.dimensione);   // capitolazione: metà · rimbalzo lungo: 1 parte su 3
+  const imp0 = imp, rid = [];   // per spiegare un importo diventato troppo piccolo
+  if (imp != null && sm && sm.rischioPct > 0) rid.push('rischio ' + String(sm.rischioPct).replace('.', ',') + '%');
+  if (imp != null && d.sig && d.sig.dimensione > 0 && d.sig.dimensione < 1) { imp = u.r6(imp * d.sig.dimensione); rid.push(d.sig.dimensione === 0.5 ? 'metà (capitolazione)' : '1 parte su 3'); }   // capitolazione: metà · rimbalzo lungo: 1 parte su 3
   const taglio = S.mercato && S.mercato.btcRibasso ? (sm ? sm.mercatoPct : lungo ? 50 : 0) : 0;
   if (imp != null && taglio > 0) {
     if (taglio >= 100) { contaSmart(ctx, bot, 'saltato', 'mercato in ribasso'); logUnaVolta(ctx, bot, 'smm', '⏭ smart: mercato in ribasso, nessun acquisto (taglio 100%)', 'info'); return false; }
-    imp = u.r6(imp * (1 - taglio / 100)); ridotto = ' · importo −' + taglio + '% (BTC in ribasso)';
+    imp = u.r6(imp * (1 - taglio / 100)); ridotto = ' · importo −' + taglio + '% (BTC in ribasso)'; rid.push('−' + taglio + '% BTC in ribasso');
   }
-  if (imp != null && !(imp >= 1)) imp = null;
+  if (imp != null && !(imp >= 1)) { if (imp0 >= 1) { ctx.log(bot, '⏭ ' + d.nome + ': importo troppo piccolo dopo le riduzioni (' + u.usd(imp) + ': ' + rid.join(' × ') + ')', 'info'); return false; } imp = null; }
   if (imp != null && bot.modo === 'reale') {   // limiti del reale scritti nel codice + tetto per token delle nuove nate
     imp = Math.min(imp, u.r6(bot.soldi.budget * BS.reale.LIMITI.quotaOperazioneMax));
     if (bot.universo.tipo === 'nate') imp = Math.min(imp, S.impostazioni.tettoNate || 0);
