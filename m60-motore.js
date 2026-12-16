@@ -60,7 +60,7 @@ function contaSmart(ctx, bot, tipo, motivo) {
 }
 // contatori di TUTTI i segnali saltati (per la diagnosi), per categoria
 const CATEGORIE = [[/posizioni massime/, 'posizioni massime'], [/già in mano/, 'crypto già in un altro bot'], [/budget/, 'budget'], [/tetto/, 'tetto per crypto'],
-  [/lontano/, 'prezzo già lontano'], [/incoerenti/, 'stop/obiettivo incoerenti'], [/smart/, 'gestione smart'], [/semaforo|vietat|sblocco|mint/, 'regole crypto'], [/timeframe|non disponibile per/, 'timeframe non disponibile'], [/Binance|coppia/, 'non su Binance'], [/storia/, 'storia troppo corta'], [/limite|tolleranza/, 'ordine limite'], [/liquidit|sposterebbe/, 'gestione smart']];
+  [/lontano/, 'prezzo già lontano'], [/incoerenti/, 'stop/obiettivo incoerenti'], [/smart/, 'gestione smart'], [/semaforo|vietat|sblocco|mint/, 'regole crypto'], [/timeframe|non disponibile per/, 'timeframe non disponibile'], [/Binance|coppia/, 'non su Binance'], [/storia/, 'storia troppo corta'], [/limite|tolleranza/, 'ordine limite'], [/liquidit|sposterebbe/, 'gestione smart'], [/esigenza/, 'esigenza del profilo']];
 function contaSalto(bot, testo, ora) {
   const g = new Date(ora).toLocaleDateString('it-IT'); if (!bot.salti || bot.salti.g !== g) bot.salti = {g, c: {}};
   const cat = (CATEGORIE.find(([re]) => re.test(testo)) || [0, 'altro'])[1]; bot.salti.c[cat] = (bot.salti.c[cat] || 0) + 1;
@@ -99,6 +99,8 @@ async function regimeBtc(ctx) {
   } catch (e) { ctx.erroreRete && ctx.erroreRete('Binance · candele', e); }
 }
 
+// 🦎 Camaleonte: situazione della crypto → animale (calcolata solo per i bot Camaleonte)
+const camDi = (bot, A, S) => bot.profilo && bot.profilo.tipo === 'camaleonte' ? BS.profili.regime(A, !!(S.mercato && S.mercato.btcRibasso)) : undefined;
 // mercato al momento del segnale (per la diagnosi)
 const indDi = (A, sig) => { const i = A.i, r2 = x => Math.round(x * 100) / 100;
   return {rsi: Math.round(A.r[i]), vol: r2(A.volRatio), distE20: r2((A.close - A.e20[i]) / A.atr), atrPct: r2(A.atr / A.close * 100), adx: sig && sig.adx != null ? sig.adx : null}; };
@@ -160,7 +162,7 @@ async function giroBot(ctx, bot, prezzi, pausa, assente) {
   // 2) USCITE (bloccata solo la crypto con un ordine incerto)
   for (const pos of bot.posizioni.slice()) {
     if (O().bloccata(bot, pos.sym)) continue;
-    const p = prezzi[pos.sym], c = await candele(pos.sym, pos.tf);
+    const p = prezzi[pos.sym], c = await candele(pos.sym, pos.tf), Up = pos.U || U;   // 🦎 ogni posizione può avere le uscite del suo animale
     if (p > 0) pos.ultimo = p;
     let why = null, px = null;
     if (c && c.length) {
@@ -168,14 +170,14 @@ async function giroBot(ctx, bot, prezzi, pausa, assente) {
       for (let j = 0; j < c.length; j++) {
         const k = c[j]; if (k.t < pos.t || k.t <= pos.lastCandleT) continue;   // solo candele iniziate DOPO l'acquisto
         pos.lastCandleT = k.t;
-        const r = X().suCandela(pos, k, U, false);
+        const r = X().suCandela(pos, k, Up, false);
         if (r) { why = r.motivo; px = assente ? p : r.px; break; }           // app chiusa: si vende al prezzo di adesso (come farebbe il reale)
         pos.candele++;
-        if (X().scaduta(pos, U)) { why = pos.maxCandele > 0 && pos.candele >= pos.maxCandele ? 'fine orizzonte (' + pos.maxCandele + ' giorni)' : 'tempo massimo'; px = p || k.c; break; }
-        if (U.regola) { A0 = A0 || BS.ind.analyze(c); if (A0) { const m = BS.strategie.esci(pos.strategia, BS.strategie.vista(A0, c, j), BS.strategie.parametri(pos.strategia, S.impostazioni.paramStrategie[pos.strategia])); if (m) { why = m; px = p || k.c; break; } } }
+        if (X().scaduta(pos, Up)) { why = pos.maxCandele > 0 && pos.candele >= pos.maxCandele ? 'fine orizzonte (' + pos.maxCandele + ' giorni)' : 'tempo massimo'; px = p || k.c; break; }
+        if (Up.regola) { A0 = A0 || BS.ind.analyze(c); if (A0) { const m = BS.strategie.esci(pos.strategia, BS.strategie.vista(A0, c, j), BS.strategie.parametri(pos.strategia, S.impostazioni.paramStrategie[pos.strategia])); if (m) { why = m; px = p || k.c; break; } } }
       }
     }
-    if (!why && p > 0) { const r = X().suPrezzo(pos, p, U); if (r) { why = r.motivo; px = r.px; } }
+    if (!why && p > 0) { const r = X().suPrezzo(pos, p, Up); if (r) { why = r.motivo; px = r.px; } }
     if (pos.vendiOra) { why = 'vendita manuale'; px = p; }
     if (!why) continue;
     if (!(px > 0)) px = p;
@@ -214,7 +216,7 @@ async function giroBot(ctx, bot, prezzi, pausa, assente) {
     if (!(p > 0)) continue;
     if (p > max) { logUnaVolta(ctx, bot, 'lim' + o.id, '⏸ ' + o.nome + ': limite ' + u.prezzo(o.livello) + ' toccato, ma il prezzo ora è ' + u.prezzo(p) + ' (' + u.pct((p / o.livello - 1) * 100) + ', oltre la tolleranza ' + bot.ordine.tolPct + '%) → non compro, aspetto', 'info'); continue; }
     bot.ordini = bot.ordini.filter(x => x !== o);
-    const fatto = await compra(ctx, bot, {sym: o.sym, nome: o.nome, mint: o.mint, dec: o.dec, tf: o.tf, sig: o.sig, atr: o.atr, tCandela: o.tCandela, motivo: '🎯 limite · ' + o.motivo, ind: o.ind, liq: o.liq}, p);
+    const fatto = await compra(ctx, bot, {sym: o.sym, nome: o.nome, mint: o.mint, dec: o.dec, tf: o.tf, sig: o.sig, atr: o.atr, tCandela: o.tCandela, motivo: '🎯 limite · ' + o.motivo, ind: o.ind, liq: o.liq, reg: o.reg}, p);
     if (fatto && BS.diagnosi) BS.diagnosi.limite(ctx.S, 'eseguiti');
   }
 
@@ -260,9 +262,9 @@ async function giroBot(ctx, bot, prezzi, pausa, assente) {
     const cf = conflitto(S, bot, sym, x.it.mint, x.tf); if (cf) { ctx.log(bot, '⏭ ' + cf, 'info'); continue; }
     if (bot.ordine.tipo === 'limite') {
       const lim = u.num(x.sig.livello) ? x.sig.livello : x.A.close - bot.ordine.distAtr * x.A.atr; if (!(lim > 0)) continue;
-      if (x.p > 0 && x.p <= lim) { await compra(ctx, bot, {sym, nome, mint: x.it.mint, dec: x.it.dec, tf: x.tf, sig: x.sig, atr: x.A.atr, tCandela: x.A.t, motivo: x.sig.motivo, ind: indDi(x.A, x.sig), liq: x.it.liq}, x.p); continue; }
+      if (x.p > 0 && x.p <= lim) { await compra(ctx, bot, {sym, nome, mint: x.it.mint, dec: x.it.dec, tf: x.tf, sig: x.sig, atr: x.A.atr, tCandela: x.A.t, motivo: x.sig.motivo, ind: indDi(x.A, x.sig), liq: x.it.liq, reg: camDi(bot, x.A, S)}, x.p); continue; }
       const sm = BS.config.scadenzaMs(bot.ordine, x.tf), lvL = X().livelliIniziali(bot.uscite, x.sig, lim, x.A.atr);
-      const o = {id: S.seq++, sym, nome, mint: x.it.mint, dec: x.it.dec, tf: x.tf, livello: lim, t0: now, scade: sm ? now + sm : null, stopP: lvL ? lvL.stop : null, toccato: false, sig: x.sig, atr: x.A.atr, tCandela: x.A.t, motivo: x.sig.motivo, ind: indDi(x.A, x.sig), liq: x.it.liq};
+      const o = {id: S.seq++, sym, nome, mint: x.it.mint, dec: x.it.dec, tf: x.tf, livello: lim, t0: now, scade: sm ? now + sm : null, stopP: lvL ? lvL.stop : null, toccato: false, sig: x.sig, atr: x.A.atr, tCandela: x.A.t, motivo: x.sig.motivo, ind: indDi(x.A, x.sig), liq: x.it.liq, reg: camDi(bot, x.A, S)};
       bot.ordini.push(o); ctx.salva(); if (BS.diagnosi) BS.diagnosi.limite(S, 'creati');
       ctx.log(bot, '📌 ' + nome + ': ordine limite a ' + u.prezzo(lim) + ' (ora ' + u.prezzo(x.p || x.A.close) + ', tolleranza +' + bot.ordine.tolPct + '%) · ' + (sm ? 'scade tra ' + UI_durata(sm) : 'senza scadenza') + ' · ' + x.sig.motivo, 'info');
       continue;
@@ -270,7 +272,7 @@ async function giroBot(ctx, bot, prezzi, pausa, assente) {
     const p = x.p; if (!(p > 0)) continue;
     const chase = u.num(x.sig.chase) ? x.sig.chase : 0.5;
     if (p > x.A.close + chase * x.A.atr || p < x.A.close - 0.5 * x.A.atr) { ctx.log(bot, '⏭ ' + nome + ': segnale saltato, prezzo già lontano dalla candela del segnale', 'info'); continue; }
-    await compra(ctx, bot, {sym, nome, mint: x.it.mint, dec: x.it.dec, tf: x.tf, sig: x.sig, atr: x.A.atr, tCandela: x.A.t, motivo: x.sig.motivo, ind: indDi(x.A, x.sig), liq: x.it.liq}, p);
+    await compra(ctx, bot, {sym, nome, mint: x.it.mint, dec: x.it.dec, tf: x.tf, sig: x.sig, atr: x.A.atr, tCandela: x.A.t, motivo: x.sig.motivo, ind: indDi(x.A, x.sig), liq: x.it.liq, reg: camDi(bot, x.A, S)}, p);
   }
 }
 
@@ -301,11 +303,14 @@ async function compra(ctx, bot, d, p) {
   return ok;
 }
 async function compraVero(ctx, bot, d, p) {
-  const S = ctx.S, sm = smartDi(bot), lungo = lungoDi(bot);
+  const S = ctx.S, lungo = lungoDi(bot), prof = BS.profili.perAcquisto(bot, d, S), sm = prof ? prof.smart : smartDi(bot), Uq = prof ? prof.uscite : bot.uscite;
   if (occupati(bot) >= bot.soldi.posMax) { ctx.log(bot, '⏭ ' + d.nome + ': posizioni massime raggiunte', 'info'); return false; }
   const cf = conflitto(S, bot, d.sym, d.mint, d.tf); if (cf) { ctx.log(bot, '⏭ ' + cf, 'info'); return false; }
-  const k = S.impostazioni.costi, att = p * (1 + k.slipPct / 100), lv = X().livelliIniziali(bot.uscite, d.sig, att, d.atr);
+  const k = S.impostazioni.costi, att = p * (1 + k.slipPct / 100), lv = X().livelliIniziali(Uq, d.sig, att, d.atr);
   if (!lv) { ctx.log(bot, '⏭ ' + d.nome + ': segnale saltato, stop/obiettivo incoerenti col prezzo attuale (o stop troppo lontano)', 'info'); return false; }
+  const rrMin = prof ? prof.v.rrMin : bot.rrMin || 0, rr = (lv.obiettivo - att) / (att - lv.stop);   // 🔍 esigenza del profilo
+  if (rrMin > 0 && rr < rrMin * 0.999) { ctx.log(bot, '⏭ ' + d.nome + ': esigenza del profilo, guadagno previsto ' + rr.toFixed(2).replace('.', ',') + '× il rischio (minimo ' + String(rrMin).replace('.', ',') + '×)', 'info'); return false; }
+  const ani = prof ? ' · 🦎→' + BS.profili.ANIMALI[prof.id].ico + ' ' + BS.profili.ANIMALI[prof.id].nome + ': ' + prof.perche : '';
   let imp = importo(bot, att, lv.stop), ridotto = '';
   if (sm && sm.rischioPct > 0) {   // smart: importo dal rischio (perdita allo stop = rischio% del budget), mai oltre budget / posizioni max
     const dist = (att - lv.stop) / att, d0 = disponibile(bot);
@@ -334,8 +339,8 @@ async function compraVero(ctx, bot, d, p) {
     const n = await simili(ctx, bot, d.sym);
     if (n >= sm.gruppoMax) { contaSmart(ctx, bot, 'saltato', 'crypto simili'); ctx.log(bot, '⏭ smart: ' + d.nome + ' saltata, si muove come ' + n + ' posizioni già aperte (max ' + sm.gruppoMax + ' simili)', 'info'); return false; }
   }
-  const r = await O().esegui(ctx, bot, {lato: 'COMPRA', sym: d.sym, importo: imp, prezzoRif: p, motivo: d.motivo + ridotto},
-    {sig: d.sig, atr: d.atr, tCandela: d.tCandela, motivo: d.motivo + ridotto, mint: d.mint, dec: d.dec, tf: d.tf || bot.tf, strategia: (d.sig && d.sig.strategia) || bot.strategia, stopPrevisto: lv.stop, obiettivoPrevisto: lv.obiettivo,
+  const r = await O().esegui(ctx, bot, {lato: 'COMPRA', sym: d.sym, importo: imp, prezzoRif: p, motivo: d.motivo + ridotto + ani},
+    {sig: d.sig, atr: d.atr, tCandela: d.tCandela, motivo: d.motivo + ridotto + ani, U: prof ? prof.uscite : null, animale: prof ? prof.id : (bot.profilo && bot.profilo.animale) || null, mint: d.mint, dec: d.dec, tf: d.tf || bot.tf, strategia: (d.sig && d.sig.strategia) || bot.strategia, stopPrevisto: lv.stop, obiettivoPrevisto: lv.obiettivo,
       ind: d.ind || null, lungoGiorni: lungo ? (bot.lungo && bot.lungo.giorni) || 30 : null});
   if (r === 'confermato' && sm) { contaSmart(ctx, bot, 'comprati'); if (ridotto) contaSmart(ctx, bot, 'ridotti'); }
   return r === 'confermato';

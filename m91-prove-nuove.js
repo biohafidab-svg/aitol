@@ -499,5 +499,36 @@ P.push(
     const o = (S.ombre || [])[0]; atteso(o && o.cat === 'posizioni massime' && o.b === b.id, 'segnale scartato non registrato: ' + JSON.stringify(S.ombre));
     return 'registrato: ' + o.cat;
   }}
+,
+  {nome: '🐾 Profili: valori coerenti per ogni posizione delle manopole; animale ⇄ manopole; ✎ se ritocchi a mano', async fn() {
+    const P = BS.profili; let casi = 0;
+    for (let a = 0; a <= 100; a += 25) for (let b = 0; b <= 100; b += 50) for (let c = 0; c <= 100; c += 25) for (let d = 0; d <= 100; d += 50) {
+      const m = [a, b, c, d, (a + c) % 101, (b + d) % 101], v = P.valori(m), bot = BS.config.nuovoBot(); P.applica(bot, m);
+      atteso(v.trailingAtr >= v.pareggioAtr + 0.5 && v.pareggioAtr > 0 && v.distAtr > 0 && v.rrMin >= 1 && v.posMax >= 2, 'valori incoerenti per ' + m);
+      const e = BS.config.controllaBot(bot); atteso(!e.length, 'impostazioni rifiutate per ' + m + ': ' + e[0]); casi++;
+    }
+    for (const id in P.ANIMALI) { atteso(P.vicino(P.ANIMALI[id].m).id === id, 'l\'animale ' + id + ' non riconosce se stesso'); const r = P.resoconto(P.ANIMALI[id].m, id); atteso(r.frasi.length === 6 && !/NaN|undefined/.test(r.frasi.join(' ')), 'resoconto di ' + id); }
+    const bot = BS.config.nuovoBot(); P.applica(bot, P.ANIMALI.leone.m, 'leone');
+    atteso(!P.personalizzato(bot) && bot.smart.attivo && bot.rrMin > 0, 'profilo leone non scritto');
+    bot.uscite.trailing.distAtr = 3.3; atteso(P.personalizzato(bot), 'ritocco a mano non riconosciuto (✎)');
+    const al = P.ANIMALI.aquila.m, pi = P.ANIMALI.leone.m;
+    atteso(P.valori(al).distAtr > P.valori(pi).distAtr && P.valori(P.ANIMALI.tartaruga.m).rischioPct < P.valori(pi).rischioPct, 'animali non coerenti col loro carattere');
+    return casi + ' combinazioni coerenti e accettate · 8 animali riconosciuti';
+  }},
+  {nome: '🦎 Camaleonte: sceglie l\'animale dalla situazione; la posizione tiene le SUE uscite; 🔍 esigenza scarta i segnali deboli', async fn() {
+    const H = 3600e3, su = [], giu = []; let p = 100, q = 100;
+    for (let i = 0; i < 200; i++) { const o = p; p *= 1.006; su.push({t: i * H, o, h: p * 1.002, l: o * 0.998, c: p, v: 100, ct: i * H + H - 1}); const o2 = q; q *= 0.994; giu.push({t: i * H, o: o2, h: o2 * 1.002, l: q * 0.998, c: q, v: 100, ct: i * H + H - 1}); }
+    const vs = c => BS.strategie.vista(BS.ind.analyze(c), c, c.length - 1);
+    atteso(BS.profili.regime(vs(su), false).id === 'aquila', 'trend forte in salita: atteso Aquila, ottenuto ' + BS.profili.regime(vs(su), false).id);
+    atteso(BS.profili.regime(vs(giu), false).id === 'tartaruga' && BS.profili.regime(vs(su), true).id === 'tartaruga', 'discesa o BTC in ribasso: atteso Tartaruga');
+    const c = BS.prove.piatte(300, 100), {S, ctx} = BS.prove.ambiente({candele: {AUSDT: c, BUSDT: c}, prezzi: {AUSDT: 100, BUSDT: 100}}), b = BS.prove.bot(S, {strategia: 'trend', tf: '1h'});
+    BS.profili.camaleonte(b); b.soldi.budget = 1000;
+    await BS.motore.compra(ctx, b, {sym: 'AUSDT', nome: 'A', tf: '1h', sig: {livelli: {tipo: 'prezzo', stop: 96, obiettivo: 110}}, atr: 2, tCandela: 0, motivo: 'prova', reg: {id: 'aquila', perche: 'prova'}}, 100);
+    const pos = b.posizioni[0]; atteso(pos && pos.animale === 'aquila' && pos.U && pos.U.trailing.distAtr === BS.profili.valori(BS.profili.ANIMALI.aquila.m).distAtr, 'la posizione non tiene le uscite dell\'Aquila');
+    const b2 = BS.prove.bot(S, {strategia: 'trend', tf: '1h'}); BS.profili.applica(b2, BS.profili.ANIMALI.gufo.m, 'gufo');
+    await BS.motore.compra(ctx, b2, {sym: 'BUSDT', nome: 'B', tf: '1h', sig: {livelli: {tipo: 'prezzo', stop: 96, obiettivo: 102}}, atr: 2, tCandela: 0, motivo: 'prova'}, 100);
+    atteso(!b2.posizioni.length && S.log.some(l => /esigenza del profilo/.test(l.testo)), 'il Gufo doveva scartare un segnale con guadagno/rischio 0,5');
+    return 'Aquila in salita · Tartaruga in discesa · uscite per posizione · esigenza';
+  }}
 );
 })(globalThis.BS = globalThis.BS || {});

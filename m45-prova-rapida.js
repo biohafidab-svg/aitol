@@ -42,6 +42,7 @@ function provaRapida(c, o) {
       soloBasso = c[j0].o > lim;              // riempito dentro la candela: il suo massimo può essere prima dell'acquisto
     }
     const fill = base * (1 + slip), lv = BS.uscite.livelliIniziali(U, sig, fill, A.atr); if (!lv) continue;
+    if (o.rrMin > 0 && (lv.obiettivo - fill) / (fill - lv.stop) < o.rrMin * 0.999) continue;   // 🔍 esigenza del profilo
     const ss = sig.strategia || o.strategia, pp = sig.strategia ? S.parametri(ss, (S.mod || {})[ss]) : o.param;   // 🧭 esce con la strategia scelta
     const pos = {entry: fill, stop: lv.stop, obiettivo: lv.obiettivo, high: fill, candele: 0, pareggioFatto: false, trailingAttivo: false, atr0: A.atr, costoPct: 2 * (o.costi.feePct + o.costi.slipPct), maxCandele: sig.maxCandele || 0};
     let ex = null, motivo = '', jx = -1;

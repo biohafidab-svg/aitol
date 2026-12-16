@@ -152,10 +152,11 @@ UI.avviaEventi = function () {
     const f = UI.azioni[el.dataset.az]; if (f) { e.preventDefault(); e.stopPropagation(); Promise.resolve(f(el, e)).catch(x => UI.avvisa('Errore: ' + (x && x.message || x))); }
   });
   document.addEventListener('change', e => {
-    const el = e.target; if (!el.dataset || !el.dataset.bind) return;
+    const el = e.target; if (el.dataset && el.dataset.prk != null && UI.profiloCambia) { UI.profiloCambia(el); return; }
+    if (!el.dataset || !el.dataset.bind) return;
     const r = leggiValore(el); if (r.err) { UI.avvisa(r.err); UI.render(); return; }
     UI.scrivi(el.dataset.bind, r.v); UI.render();
   });
-  document.addEventListener('input', e => { const el = e.target; if (el.dataset && el.dataset.cerca != null && UI.azioni.cerca) UI.azioni.cerca(el); });
+  document.addEventListener('input', e => { const el = e.target; if (el.dataset && el.dataset.prk != null && UI.profiloInput) { UI.profiloInput(el); return; } if (el.dataset && el.dataset.cerca != null && UI.azioni.cerca) UI.azioni.cerca(el); });
 };
 })(globalThis.BS = globalThis.BS || {});

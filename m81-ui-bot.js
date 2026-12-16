@@ -101,7 +101,7 @@ function impostazioniBot(b) {
     '<div class="bs-f">' + UI.campo('tempo max (candele)', B('uscite.scadenzaCandele'), U.scadenzaCandele, {tipo: 'int', aiuto: 'Dopo questo numero di candele esce, se il trailing non sta già proteggendo un guadagno. 0 = spento.'}) +
     UI.campo('pausa dopo l\'uscita (candele)', B('uscite.cooldownCandele'), U.cooldownCandele, {tipo: 'int', aiuto: 'Dopo aver venduto una crypto, aspetta queste candele prima di ricomprarla.'}) + '</div>' +
     (st.esci ? UI.ck('uscita a regola della strategia', B('uscite.regola'), U.regola, st.id === 'trend' ? 'Esce anche quando la media 20 scende sotto la 50 (fine del trend).' : 'Esce anche quando la candela chiude sotto la media 20.') : '');
-  return UI.sez('bs' + id, '🎯 Strategia e ordine', h(st.nome) + ' · ' + b.tf, strategia) +
+  return UI.profiloSez(b) + UI.sez('bs' + id, '🎯 Strategia e ordine', h(st.nome) + ' · ' + b.tf, strategia) +
     UI.sez('bu' + id, '🪙 Crypto', b.universo.lista.length + ' · ' + h((BS.UNIVERSI[b.universo.tipo] || {nome: ''}).nome.replace(/^\S+ /, '')), crypto) +
     UI.sez('bg' + id, '🛡 Gestione smart', Sm.attivo ? 'accesa' : 'spenta', smart) +
     UI.sez('bm' + id, '💰 Soldi e rischio', u.usd(S.budget) + ' · ' + (S.importoModo === 'fisso' ? u.usd(S.importo) : S.rischioPct + '%'), soldi) +
@@ -200,7 +200,7 @@ function card(b) {
     '<span class="bs-s">posizioni ' + b.posizioni.length + ' · ' + (b.acceso && BS.app.S.ultimoGiro ? 'controllo ' + UI.fa(now - BS.app.S.ultimoGiro) : 'attività ' + (ultimaAttivita(b) ? UI.fa(now - ultimaAttivita(b)) : 'mai')) + '</span></div>' +
     rigaRadar(b) + (b.modo === 'reale' && !BS.motore.strategiaConfermata(BS.app.S, b) ? '<div class="bs-gialla"><span>⚠ strategia non confermata</span>' + UI.qm('La strategia di questo bot non è CONFERMATA dal Lab su ' + b.tf + '. È solo un promemoria: non blocca niente.') + '</div>' : '') +
     (b.modo === 'reale' && !BS.app.wallet ? '<div class="bs-gialla" style="color:var(--badv);border-color:#5a1d22"><span>🔐 wallet bloccato: il bot NON può comprare né vendere · sbloccalo nella pagina REALE</span></div>' : '') + tabellaLive(b) +
-    '<div class="bs-pl"><span class="bs-pp">' + h(BS.strategie.ELENCO[b.strategia].nome) + '</span><span class="bs-pp">⏱ ' + b.tf + '</span><span class="bs-pp">⚖️ ' + h(LIVN(b.soldi.livello)) + '</span>' +
+    '<div class="bs-pl">' + UI.chipProfilo(b) + '<span class="bs-pp">' + h(BS.strategie.ELENCO[b.strategia].nome) + '</span><span class="bs-pp">⏱ ' + b.tf + '</span><span class="bs-pp">⚖️ ' + h(LIVN(b.soldi.livello)) + '</span>' +
     '<span class="bs-pp">' + (b.ordine.tipo === 'limite' ? '🎯 Limite' : '🛒 Mercato') + '</span><span class="bs-pp">💰 ' + u.usd(b.soldi.budget).replace(',00', '') + '</span></div>' +
     '<div class="bs-riga"><button class="bs-q bs-pw' + (b.acceso ? ' bs-off' : '') + '" data-az="accendi" data-bot="' + b.id + '">' + (b.acceso ? '⏹ Spegni' : '▶ Accendi') + '</button>' +
     '<button class="bs-q" data-az="vendiTutto" data-bot="' + b.id + '"' + (b.posizioni.length || b.ordini.length ? '' : ' disabled') + '>🧹 Vendi e annulla</button></div>' +

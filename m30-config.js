@@ -49,7 +49,8 @@ function nuovoBot(o = {}) {
     strategia: strat, tf: o.tf || '1h',
     ordine: {tipo: o.ordine || BS.strategie.ELENCO[strat].ordineConsigliato, distAtr: 0.3, tolPct: 0.2, scadenzaOre: 4},
     opp: {tfs: ['15m', '1h', '4h']},
-    lungo: {giorni: 30},   // 🌊 Rimbalzo lungo: orizzonte in giorni
+    lungo: {giorni: 30},
+    profilo: null, rrMin: 0,   // 🐾 profilo a manopole / 🦎 camaleonte (m35)   // 🌊 Rimbalzo lungo: orizzonte in giorni
     // 🛡 GESTIONE SMART (un interruttore): 0 = quella regola spenta
     smart: {attivo: false, rischioPct: 1, mercatoPct: 50, gruppoMax: 2, frenoGiornoPct: 5, impattoPct: 1},
     universo: {tipo: o.universo || 'eco', lista: u.copia((BS.UNIVERSI[o.universo || 'eco'] || BS.UNIVERSI.eco).lista)},
