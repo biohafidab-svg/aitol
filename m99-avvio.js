@@ -32,7 +32,7 @@ A.collegaReale = function () {
   const msg = bl ? 'wallet bloccato: sbloccalo nella pagina REALE' : 'manca il wallet del bot (pagina REALE)';
   A.esecutori.reale = {reale: true, preflight: async () => msg, invia: async () => ({stato: 'fallito', errore: msg}), verifica: async o => verif ? verif.verifica(o) : {stato: 'incerto'}};
 };
-let occupato = false, ultimoGiroT = 0;
+let occupato = false, ultimoGiroT = 0, giroInizio = 0;
 const notificati = {};
 function collega() {
   A.ctx = BS.creaCtx({S: A.S, fonte, storage, esecutori: A.esecutori}); A.collegaReale(); BS.iniettate.carica(A.S);
@@ -66,7 +66,11 @@ A.servizio = async () => {
   else await BS.nativo.fermaServizio();
   A.leggiInfoNativo();
 };
-A.giroDaServizio = () => { try { localStorage.setItem('aitol_giroServ', String(Date.now())); } catch (e) {} if (Date.now() - ultimoGiroT >= A.S.impostazioni.cicloSec * 1000 - 3000) A.giroOra(); };
+A.giroDaServizio = () => {
+  try { localStorage.setItem('aitol_giroServ', String(Date.now())); } catch (e) {}
+  if (occupato && Date.now() - giroInizio > 180e3) { occupato = false; A.ctx.log(null, '⚠️ un giro era bloccato da oltre 3 minuti (rete che non risponde): riparto', 'avviso'); }
+  if (Date.now() - ultimoGiroT >= A.S.impostazioni.cicloSec * 1000 - 3000) A.giroOra();
+};
 // al rientro: confronto tra i battiti del servizio Android e i giri fatti dalla pagina, per capire DOVE si ferma il sottofondo
 let infoPrima = null;
 async function diagnosiSottofondo(rientro) {
@@ -106,7 +110,7 @@ async function sbloccoKeystore() {
 }
 A.salva = () => A.ctx.salva();
 A.giroOra = async function () {
-  if (occupato) return; occupato = true;
+  if (occupato) return; occupato = true; giroInizio = Date.now();
   try {
     await fonte.sincOra().catch(e => A.ctx.erroreRete('ora del server', e));
     await BS.motore.giro(A.ctx);

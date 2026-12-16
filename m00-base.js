@@ -34,7 +34,14 @@ u.MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 u.b64dec = s => (typeof atob === 'function' ? Uint8Array.from(atob(s), c => c.charCodeAt(0)) : new Uint8Array(Buffer.from(s, 'base64')));
 u.b64enc = b => { if (typeof btoa !== 'function') return Buffer.from(b).toString('base64'); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
 u.hex = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
-u.dorme = ms => new Promise(r => setTimeout(r, ms));
+// ATTESE che non si bloccano in sottofondo: con l'app dietro, Android/Chromium rallenta i timer della pagina fino a 1 al minuto
+// (un giro con molte piccole attese durava decine di minuti). Il servizio Android chiama u.sveglia() ogni secondo e
+// risolve le attese già scadute; con l'app davanti funzionano i timer normali.
+const DORMIENTI = new Set();
+u.dorme = ms => new Promise(r => { const d = {fine: Date.now() + ms, r}; DORMIENTI.add(d); d.id = setTimeout(() => { DORMIENTI.delete(d); r(); }, ms); });
+u.sveglia = () => { const t = Date.now(); DORMIENTI.forEach(d => { if (d.fine <= t) { DORMIENTI.delete(d); clearTimeout(d.id); d.r(); } }); };
+// tempo massimo per una richiesta di rete, che funziona anche in sottofondo (AbortSignal.timeout usa i timer rallentati)
+u.segnale = ms => { const c = new AbortController(); u.dorme(ms).then(() => c.abort(new Error('nessuna risposta in ' + Math.round(ms / 1000) + ' s'))); return c.signal; };
 // generatore casuale ripetibile (per le prove)
 u.rng = seed => { let s = seed % 2147483647 || 1; return () => (s = (s * 16807) % 2147483647) / 2147483647; };
 })(globalThis.BS = globalThis.BS || {});

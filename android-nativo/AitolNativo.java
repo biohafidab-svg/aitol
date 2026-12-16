@@ -59,6 +59,11 @@ public class AitolNativo extends Plugin {
         }
     }
 
+    static void sveglia() {
+        AitolNativo p = io;
+        if (p != null && p.getBridge() != null) p.getBridge().eval("window.BS&&BS.u&&BS.u.sveglia&&BS.u.sveglia()", null);
+    }
+
     private Context ctx() { return getContext(); }
 
     @PluginMethod

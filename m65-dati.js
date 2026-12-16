@@ -17,7 +17,7 @@ function creaFonteBinance({fetchFn = (typeof fetch !== 'undefined' ? fetch.bind(
     for (let k = 0; k < BASI.length; k++) {
       const b = BASI[(base + k) % BASI.length];
       try {
-        const r = await fetchFn(b + p, {signal: AbortSignal.timeout(12000), cache: 'no-store'});
+        const r = await fetchFn(b + p, {signal: BS.u.segnale(12000), cache: 'no-store'});
         if (r.status === 429 || r.status === 418) { fermoFino = oraLocale() + (parseInt(r.headers.get('Retry-After'), 10) || 60) * 1000; throw new Error('Binance: troppe richieste (HTTP ' + r.status + ')'); }
         if (r.status === 400) { const e = new Error('Binance: richiesta non valida'); e.code = 400; throw e; }
         if (!r.ok) throw new Error('HTTP ' + r.status);

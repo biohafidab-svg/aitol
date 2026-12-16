@@ -86,6 +86,15 @@ public class ServizioBot extends Service {
         if (nm != null) nm.notify(idOp++ % 1000 + 100, n);
     }
 
+    // ogni secondo: risveglia le attese della pagina (in sottofondo i timer della pagina sono rallentati)
+    private final Runnable sveglia = new Runnable() {
+        @Override
+        public void run() {
+            try { AitolNativo.sveglia(); } catch (Exception ignored) { }
+            h.postDelayed(this, 1000);
+        }
+    };
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -98,6 +107,7 @@ public class ServizioBot extends Service {
         wl.acquire();
         h = new Handler(Looper.getMainLooper());
         h.postDelayed(battito, 3000);
+        h.postDelayed(sveglia, 1000);
         attivo = this;
         getSharedPreferences("aitol_servizio", MODE_PRIVATE).edit().putLong("avvio", System.currentTimeMillis()).putLong("avvii", getSharedPreferences("aitol_servizio", MODE_PRIVATE).getLong("avvii", 0) + 1).apply();
     }
@@ -108,7 +118,7 @@ public class ServizioBot extends Service {
     @Override
     public void onDestroy() {
         attivo = null;
-        if (h != null) h.removeCallbacks(battito);
+        if (h != null) { h.removeCallbacks(battito); h.removeCallbacks(sveglia); }
         if (wl != null && wl.isHeld()) wl.release();
         super.onDestroy();
     }

@@ -24,7 +24,7 @@ function creaRpc({url, fetchFn = fetchG}) {
     let ult;
     for (let t = 0; t < 2; t++) {
       try {
-        const r = await fetchFn(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({jsonrpc: '2.0', id: id++, method: metodo, params}), signal: AbortSignal.timeout(15000)});
+        const r = await fetchFn(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({jsonrpc: '2.0', id: id++, method: metodo, params}), signal: BS.u.segnale(15000)});
         if (!r.ok) throw new Error('RPC HTTP ' + r.status);
         const j = await r.json(); if (j.error) throw new Error('RPC: ' + (j.error.message || JSON.stringify(j.error)).slice(0, 120));
         return j.result;
@@ -109,7 +109,7 @@ function creaJupiter({chiave, fetchFn = fetchG, base = 'https://api.jup.ag/swap/
   const H = () => Object.assign({'Content-Type': 'application/json'}, chiave() ? {'x-api-key': chiave()} : {});
   async function ordine(p) {
     const q = new URLSearchParams({inputMint: p.inMint, outputMint: p.outMint, amount: String(p.amountRaw)}); if (p.taker) q.set('taker', p.taker);
-    let r, j; try { r = await fetchFn(base + '/order?' + q, {headers: H(), signal: AbortSignal.timeout(15000)}); j = await r.json(); } catch (e) { return {ok: false, errore: 'Jupiter non raggiungibile: ' + e.message}; }
+    let r, j; try { r = await fetchFn(base + '/order?' + q, {headers: H(), signal: BS.u.segnale(15000)}); j = await r.json(); } catch (e) { return {ok: false, errore: 'Jupiter non raggiungibile: ' + e.message}; }
     if (!r.ok) return {ok: false, errore: 'Jupiter HTTP ' + r.status + (j && j.error ? ': ' + String(j.error).slice(0, 100) : '')};
     const inRaw = BigInt(j.inAmount || 0), outRaw = BigInt(j.outAmount || 0);
     if (!(inRaw > 0n && outRaw > 0n)) return {ok: false, errore: 'nessuna rotta' + (j.error ? ' (' + String(j.error).slice(0, 80) + ')' : '')};
@@ -121,7 +121,7 @@ function creaJupiter({chiave, fetchFn = fetchG, base = 'https://api.jup.ag/swap/
   async function esegui(b64, requestId) {
     for (let t = 0; t < 3; t++) {
       try {
-        const r = await fetchFn(base + '/execute', {method: 'POST', headers: H(), body: JSON.stringify({signedTransaction: b64, requestId}), signal: AbortSignal.timeout(45000)});
+        const r = await fetchFn(base + '/execute', {method: 'POST', headers: H(), body: JSON.stringify({signedTransaction: b64, requestId}), signal: BS.u.segnale(45000)});
         if (r.status === 429 || r.status >= 500) { await u.dorme(1500 * (t + 1)); continue; }
         const j = await r.json().catch(() => null);
         if (j && j.status === 'Success') {

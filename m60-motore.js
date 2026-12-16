@@ -59,7 +59,7 @@ function logUnaVolta(ctx, bot, chiave, testo, tipo) {
 async function giro(ctx) {
   const S = ctx.S, now = ctx.ora(), I = S.impostazioni;
   const assente = S.ultimoGiro && now - S.ultimoGiro > Math.max(90e3, 3 * I.cicloSec * 1000);   // l'app era chiusa
-  if (assente) ctx.log(null, '⏯️ app riaperta dopo ' + Math.round((now - S.ultimoGiro) / 60e3) + ' min: controllo subito le posizioni · ' + (BS.nativo && BS.nativo.presente() ? (S.impostazioni.telefono && S.impostazioni.telefono.sottofondo ? 'il bot era FERMO: il sottofondo non l\'ha tenuto sveglio' : 'sottofondo spento (Impostazioni → Telefono)') : 'con la pagina chiusa il bot non può vendere'), 'info');
+  if (assente) ctx.log(null, '⏯️ app riaperta dopo ' + Math.round((now - S.ultimoGiro) / 60e3) + ' min: controllo subito le posizioni · ' + (BS.nativo && BS.nativo.presente() ? (S.impostazioni.telefono && S.impostazioni.telefono.sottofondo ? 'nessun giro completo in questo tempo (vedi la riga «diagnosi sottofondo»)' : 'sottofondo spento (Impostazioni → Telefono)') : 'con la pagina chiusa il bot non può vendere'), 'info');
   const syms = new Set();
   S.bots.forEach(b => { if (b.acceso) b.universo.lista.forEach(x => syms.add(x.sym)); b.posizioni.forEach(p => syms.add(p.sym)); b.ordini.forEach(o => syms.add(o.sym)); });
   let prezzi = {};

@@ -10,7 +10,7 @@ function coda(pausaMs) { let ult = 0, cat = Promise.resolve(); return f => (cat 
 
 function creaJupTokens({fetchFn = (...a) => globalThis.fetch(...a), chiave = () => ''} = {}) {
   const q = coda(2100), cache = {};
-  const get = path => q(async () => { const r = await fetchFn(JT + path, {headers: chiave() ? {'x-api-key': chiave()} : {}, signal: AbortSignal.timeout(15000)}); if (!r.ok) throw new Error('Jupiter token HTTP ' + r.status); return r.json(); });
+  const get = path => q(async () => { const r = await fetchFn(JT + path, {headers: chiave() ? {'x-api-key': chiave()} : {}, signal: BS.u.segnale(15000)}); if (!r.ok) throw new Error('Jupiter token HTTP ' + r.status); return r.json(); });
   const norm = t => ({mint: t.id, simbolo: String(t.symbol || '').slice(0, 20), nome: String(t.name || '').slice(0, 40), dec: t.decimals, prezzo: +t.usdPrice || null, liquidita: +t.liquidity || 0, mcap: +t.mcap || 0,
     verificato: !!t.isVerified, prog: t.tokenProgram || '', nato: Date.parse((t.firstPool && t.firstPool.createdAt) || t.createdAt || '') || null,
     audit: t.audit || {}, vol24: t.stats24h ? (+t.stats24h.buyVolume || 0) + (+t.stats24h.sellVolume || 0) : 0, ch24: t.stats24h ? +t.stats24h.priceChange || 0 : null, organic: +t.organicScore || 0, sus: !!(t.audit && t.audit.isSus), tags: t.tags || []});
@@ -27,7 +27,7 @@ function creaGecko({fetchFn = (...a) => globalThis.fetch(...a), ora = Date.now} 
   const q = coda(3000), pool = {}, KC = {}; let fermoFino = 0;
   const get = path => q(async () => {
     if (Date.now() < fermoFino) throw new Error('GeckoTerminal in pausa per troppe richieste, riprendo tra ' + Math.ceil((fermoFino - Date.now()) / 1000) + ' s');
-    let r; try { r = await fetchFn(GT + path, {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(15000)}); } catch (e) { fermoFino = Date.now() + 60e3; throw new Error('GeckoTerminal non risponde (probabile limite di richieste): pausa di 1 minuto'); }
+    let r; try { r = await fetchFn(GT + path, {headers: {Accept: 'application/json'}, signal: BS.u.segnale(15000)}); } catch (e) { fermoFino = Date.now() + 60e3; throw new Error('GeckoTerminal non risponde (probabile limite di richieste): pausa di 1 minuto'); }
     if (r.status === 429) { fermoFino = Date.now() + 60e3; throw new Error('GeckoTerminal: troppe richieste, pausa di 1 minuto'); }
     if (!r.ok) throw new Error('GeckoTerminal HTTP ' + r.status); return r.json(); });
   async function poolPrincipale(mint) {   // il pool con più liquidità

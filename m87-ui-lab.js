@@ -66,7 +66,7 @@ Object.assign(UI.azioni, {
   injLink: async () => {
     const el = document.getElementById('injLink'), url = el ? el.value.trim() : '';
     if (!LINK_OK.test(url)) { UI.avvisa('Solo link https://raw.githubusercontent.com/… o https://gist.githubusercontent.com/…'); return; }
-    try { const r = await fetch(url, {signal: AbortSignal.timeout(15000), credentials: 'omit', redirect: 'error'}); if (!r.ok) throw new Error('HTTP ' + r.status); const t = await r.text(); if (t.length > 20000) throw new Error('contenuto troppo lungo'); anteprima(t, url); }
+    try { const r = await fetch(url, {signal: BS.u.segnale(15000), credentials: 'omit', redirect: 'error'}); if (!r.ok) throw new Error('HTTP ' + r.status); const t = await r.text(); if (t.length > 20000) throw new Error('contenuto troppo lungo'); anteprima(t, url); }
     catch (e) { UI.avvisa('Link non letto: ' + e.message); }
   },
   injSalva: async () => {
