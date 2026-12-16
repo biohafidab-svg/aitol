@@ -34,6 +34,7 @@ UI.pagine.impostazioni = function () {
       UI.et('NOTIFICHE', 'Acquisti, vendite, esiti in verifica, errori e depositi. Mai Telegram: solo notifiche del telefono.') + UI.seg('imp:telefono.notifiche', T.notifiche, [['off', 'spente'], ['reale', 'solo reale'], ['tutte', 'anche simulazione']])
     : '<div class="mut" style="font-size:11px">Nel browser il bot lavora solo con la pagina aperta. Il lavoro in sottofondo e le notifiche ci sono nell\'app Android (APK).</div>') +
     UI.ck('tieni lo schermo acceso mentre l\'app è aperta', 'v:schermo', !!wakeLock, 'Utile se guardi il bot lavorare.', 'schermo') +
+    '<div class="bs-riga" style="margin-top:6px"><button class="bs-q" data-az="diagnosi">📋 DIAGNOSI PER CLAUDE</button>' + UI.qm('Crea un file compatto con i numeri per capire perché una strategia va bene o male: ogni operazione con fin dove è salita e scesa, il mercato all\'ingresso, i costi veri, i segnali saltati per motivo, il Lab e il sottofondo. Mandalo a Claude. Non contiene chiavi, password né dati del wallet.') + '</div>' +
     (app ? '<div class="bs-riga" style="margin-top:6px"><span class="mut" style="font-size:11px;flex:1">versione ' + h((N && N.versione) || BS.VERSIONE) + (UI.V.aggErr ? ' · ' + h(UI.V.aggErr) : '') + '</span><button class="bs-q" style="flex:none" data-az="controllaAgg">↻ CONTROLLA AGGIORNAMENTI</button></div>' : '');
   const proveRis = V.proveRis ? '<div style="margin-top:6px">' + (V.proveRis.carico ? '<div class="bs-vuoto">eseguo le prove…</div>' :
     '<div class="' + (V.proveRis.ko ? 'bs-gialla' : 'bs-blu') + '">' + (V.proveRis.ko ? '✗ ' + V.proveRis.ko + ' prove NON superate' : '✓ tutte le ' + V.proveRis.righe.length + ' prove superate') + '</div>' +
@@ -108,6 +109,13 @@ Object.assign(UI.azioni, {
     try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; UI.aggiorna(); }); UI.avvisa('Schermo acceso finché l\'app resta aperta', true); }
     catch (e) { UI.avvisa('Non riuscito: ' + e.message); }
     UI.render();
+  },
+  diagnosi: async () => {
+    const A = BS.app; let apk = null; try { if (BS.nativo.presente()) apk = await BS.nativo.info(); } catch (e) {}
+    const ls = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+    const testo = BS.diagnosi.crea(A.S, {ora: A.ctx.ora(), apk, rete: A.ctx.statoRete ? A.ctx.statoRete() : null,
+      sottofondo: {ultimoGiroServizio: +ls('aitol_giroServ') || null, giriFatti: +ls('aitol_giriFatti') || null, durataGiroMs: +ls('aitol_giroDurata') || null}});
+    scarica('aitol-diagnosi-' + dataFile() + '.json', testo); UI.avvisa('Diagnosi creata: mandala a Claude', true);
   },
   esporta: () => { BS.app.S.ultimoBackup = BS.app.ctx.ora(); BS.app.salva(); scarica('bot-semplice-backup-' + dataFile() + '.json', BS.stato.esporta(BS.app.S)); UI.avvisa('Backup scaricato', true); UI.render(); },
   esportaLog: () => { const S = BS.app.S, nomi = Object.fromEntries(S.bots.map(b => [b.id, b.nome])); scarica('bot-semplice-log-' + dataFile() + '.txt', S.log.map(l => new Date(l.t).toLocaleString('it-IT') + (l.bot && nomi[l.bot] ? ' [' + nomi[l.bot] + ']' : '') + ' ' + l.testo).join('\n'), 'text/plain'); },

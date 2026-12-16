@@ -84,8 +84,10 @@ UI.scrivi = function (bind, v) {
   if (dove === 'bot') {
     const b = A.S.bots.find(x => String(x.id) === resto[0]); if (!b) return false;
     const prova = u.copia(b); metti(prova, resto[1], v);
+    const lg = resto[1] === 'strategia' && (BS.strategie.ELENCO[v] || {}).lungo;   // 🌊 Rimbalzo lungo: timeframe 1d da solo
+    if (lg) prova.tf = '1d';
     const e = BS.config.controllaBot(prova); if (e.length) { UI.avvisa('Non salvato: ' + e[0]); return false; }
-    metti(b, resto[1], v); A.salva(); UI.botCambiato(b); return true;
+    metti(b, resto[1], v); if (lg) b.tf = '1d'; A.salva(); UI.botCambiato(b); return true;
   }
   return false;
 };

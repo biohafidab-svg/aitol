@@ -15,8 +15,9 @@ const LIM = {stopMaxAtr: 3, obMaxAtr: 5};
 function livelliIniziali(U, sig, fill, atr) {
   const L = sig.livelli || {tipo: 'atr', slK: 1.5, tpK: 3};
   let stop = L.tipo === 'prezzo' ? L.stop : fill - L.slK * atr, ob = L.tipo === 'prezzo' ? L.obiettivo : fill + L.tpK * atr;
-  if (atr > 0 && U.stop.modo !== 'pct' && fill - stop > LIM.stopMaxAtr * atr) return null;
-  if (atr > 0 && U.obiettivo.modo !== 'pct') ob = Math.min(ob, fill + LIM.obMaxAtr * atr);
+  const M = Object.assign({}, LIM, sig.limiti || {});
+  if (atr > 0 && U.stop.modo !== 'pct' && fill - stop > M.stopMaxAtr * atr) return null;
+  if (atr > 0 && U.obiettivo.modo !== 'pct') ob = Math.min(ob, fill + M.obMaxAtr * atr);
   if (U.stop.modo === 'pct') stop = fill * (1 - U.stop.pct / 100);
   if (U.obiettivo.modo === 'pct') ob = fill * (1 + U.obiettivo.pct / 100);
   if (!(u.num(stop) && u.num(ob) && stop > 0 && stop < fill && ob > fill)) return null;
@@ -56,6 +57,7 @@ function aggiorna(pos, alto, U) {
 // candela chiusa dopo l'ingresso. soloBasso = candela in cui è avvenuto l'acquisto con limite: il massimo può essere PRIMA dell'acquisto,
 // quindi conta solo il minimo (per lo stop) e la chiusura (per le protezioni) → caso peggiore (revisione 1, punto 6)
 function suCandela(pos, k, U, soloBasso) {
+  if (u.num(k.l)) pos.minP = Math.min(pos.minP || pos.entry, k.l);   // per la diagnosi: quanto è sceso al massimo
   if (k.l <= pos.stop) return {motivo: motivoStop(pos), px: Math.min(pos.stop, k.o)};
   if (!soloBasso && k.h >= pos.obiettivo) return {motivo: 'obiettivo', px: Math.max(pos.obiettivo, k.o)};
   aggiorna(pos, soloBasso ? k.c : k.h, U);
@@ -64,13 +66,15 @@ function suCandela(pos, k, U, soloBasso) {
 // prezzo dal vivo
 function suPrezzo(pos, p, U) {
   if (!(p > 0)) return null;
+  pos.minP = Math.min(pos.minP || pos.entry, p);
   if (p <= pos.stop) return {motivo: motivoStop(pos), px: p};
   if (p >= pos.obiettivo) return {motivo: 'obiettivo', px: p};
   aggiorna(pos, p, U);
   return null;
 }
-// tempo massimo: dopo N candele esce, a meno che il trailing stia già proteggendo un guadagno
-function scaduta(pos, U) { return U.scadenzaCandele > 0 && pos.candele >= U.scadenzaCandele && !pos.trailingAttivo; }
+// tempo massimo: dopo N candele esce, a meno che il trailing stia già proteggendo un guadagno.
+// Orizzonte (Rimbalzo lungo): alla fine esce comunque.
+function scaduta(pos, U) { if (pos.maxCandele > 0 && pos.candele >= pos.maxCandele) return true; return U.scadenzaCandele > 0 && pos.candele >= U.scadenzaCandele && !pos.trailingAttivo; }
 
 BS.uscite = {LIM, livelliIniziali, aggiorna, suCandela, suPrezzo, scaduta, motivoStop};
 })(globalThis.BS = globalThis.BS || {});

@@ -74,7 +74,8 @@ async function storiaDi(fonte, sym, tf) {
   return K;
 }
 async function esegui({S, fonte, strategie, simboli, tfs, ordine, ora, onProg}) {
-  const K0 = BS.LAB_SOGLIE, gruppi = []; strategie.forEach(st => tfs.forEach(tf => gruppi.push({st, tf})));
+  const K0 = BS.LAB_SOGLIE, gruppi = []; strategie.forEach(st => { const T = (BS.strategie.ELENCO[st] || {}).tfs;   // strategie con timeframe propri (Rimbalzo lungo: solo 1d)
+    const L = T ? (tfs.filter(tf => T.includes(tf)).length ? tfs.filter(tf => T.includes(tf)) : [T[0]]) : tfs; L.forEach(tf => gruppi.push({st, tf})); });
   const prec = new Map(((S.lab && S.lab.righe) || []).map(r => [r.strat + '|' + r.tf + '|' + r.sym, r]));
   const b0 = BS.config.nuovoBot(), costi = S.impostazioni.costi, tot = gruppi.length * simboli.length;
   let k = 0;

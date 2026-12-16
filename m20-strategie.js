@@ -120,32 +120,89 @@ const STRATEGIE = {
       return {score: A.volRatio, livelli: {tipo: 'atr', slK: K.slK, tpK: K.tpK}, chase: K.chase, motivo: 'slancio: rottura a ' + Math.round(K.look) + ' candele con volume ×' + A.volRatio.toFixed(1)};
     },
     esci(A) { return A.close < A.e20[A.i] ? 'sotto la media 20' : null; }
+  },
+  capitolazione: {
+    id: 'capitolazione', nome: '🩸 Capitolazione', ordineConsigliato: 'mercato',
+    descr: 'compra dopo un crollo di panico quando la candela gira, metà importo',
+    aiuto: 'Per le discese forti. Entra solo se, nelle ultime candele, il prezzo è finito molto sotto la media 20 (in ATR), con RSI bassissimo e volume molto più alto del solito (panico), e la candela attuale GIRA: chiude sopra il massimo della precedente oppure lascia una lunga coda sotto e chiude verde. Compra metà dell\'importo normale, stop sotto il minimo del crollo, obiettivo il ritorno verso la media 20. Comprare durante un crollo resta rischioso: il crollo può continuare.',
+    parametri: {
+      distK: par(2.5, 1, 6, 0.1, 'sotto la media 20 (ATR)', 'Quanto deve essere sceso sotto la media 20, misurato in ATR.'),
+      rsiMax: par(25, 10, 40, 1, 'RSI massimo', 'L\'RSI deve essere sceso almeno fin qui (ipervenduto).'),
+      volMin: par(2.5, 1, 10, 0.1, 'volume minimo (× media)', 'Volume del panico rispetto alla media delle 20 candele prima.'),
+      guarda: par(3, 1, 8, 1, 'candele del panico', 'Le condizioni del crollo vanno cercate in queste ultime candele.'),
+      stopPad: par(0.3, 0.05, 1.5, 0.05, 'stop sotto il minimo (ATR)', ''),
+      minAtrPct: par(0.15, 0, 2, 0.05, 'movimento minimo %', '')
+    },
+    segnale(A, K) {
+      const i = A.i, g = Math.round(K.guarda); if (i < 60) return null;
+      const px = A.close, atr = A.atr; if (!(atr > 0) || atr / px * 100 < K.minAtrPct) return null;
+      let s = 0; for (let k = i - g - 20; k < i - g; k++) s += A.vo[k]; const vm = s / 20;
+      let dist = 0, rsiMin = 100, volMax = 0, minimo = Infinity;
+      for (let k = i - g + 1; k <= i; k++) {
+        dist = Math.max(dist, (A.e20[k] - A.lo[k]) / (A.a[k] || atr)); rsiMin = Math.min(rsiMin, A.r[k]);
+        volMax = Math.max(volMax, vm > 0 ? A.vo[k] / vm : 0); minimo = Math.min(minimo, A.lo[k]);
+      }
+      if (dist < K.distK || rsiMin > K.rsiMax || volMax < K.volMin) return null;
+      const rng = A.hi[i] - A.lo[i], gira = px > A.hi[i - 1] || (rng > 0 && (Math.min(A.op[i], px) - A.lo[i]) / rng >= 0.5 && px > A.op[i]);
+      if (!gira) return null;
+      const stop = minimo - K.stopPad * atr, ob = A.e20[i]; if (!(ob > px && stop < px && stop > 0)) return null;
+      return {score: dist + volMax / 2, dimensione: 0.5, livelli: {tipo: 'prezzo', stop, obiettivo: ob},
+        motivo: 'capitolazione: ' + dist.toFixed(1) + ' ATR sotto la media 20 · RSI ' + rsiMin.toFixed(0) + ' · volume ×' + volMax.toFixed(1) + ' · candela girata'};
+    }
+  },
+  rimbalzoLungo: {
+    id: 'rimbalzoLungo', nome: '🌊 Rimbalzo lungo', ordineConsigliato: 'mercato', lungo: true, tfs: ['1d'],
+    descr: 'lungo termine su candele giornaliere: compra le crypto più scese che smettono di scendere, in 3 parti',
+    aiuto: 'Lavora solo su candele di 1 giorno e solo su crypto con almeno un anno di storia su Binance (niente solo-Solana, niente nuove nate). Ogni giorno dà un punteggio di rimbalzo: quanto è scesa dal massimo, RSI giornaliero basso, e se ha smesso di fare nuovi minimi da qualche giorno. Compra le migliori in 3 parti: la seconda e la terza solo se il prezzo scende ancora di 1 e 2 ATR. Esce con stop sotto il minimo del mese, obiettivo verso la media 50 o alla fine dell\'orizzonte scelto nel bot; a metà orizzonte, se una posizione è ferma e c\'è una crypto migliore, la cambia. Con BTC in ribasso compra metà.',
+    parametri: {
+      look: par(90, 30, 365, 5, 'giorni per il massimo', 'Da quale massimo misura la discesa.'),
+      ddMin: par(30, 10, 80, 1, 'discesa minima %', 'Quanto deve essere scesa dal massimo.'),
+      rsiMax: par(45, 20, 60, 1, 'RSI giornaliero massimo', ''),
+      fermo: par(5, 2, 20, 1, 'giorni senza nuovi minimi', 'La discesa deve essersi fermata da almeno questi giorni.'),
+      giorni: par(30, 7, 90, 1, 'orizzonte nel Lab (giorni)', 'Solo per il Lab: nel bot l\'orizzonte si sceglie nel bot.'),
+      stopPad: par(0.5, 0.1, 2, 0.1, 'stop sotto il minimo (ATR)', '')
+    },
+    segnale(A, K) {
+      const i = A.i, L = Math.round(K.look), f = Math.round(K.fermo); if (i < Math.max(L, 40)) return null;
+      const px = A.close, atr = A.atr; if (!(atr > 0)) return null;
+      let mx = 0; for (let k = i - L; k <= i; k++) mx = Math.max(mx, A.hi[k]);
+      const dd = (1 - px / mx) * 100; if (dd < K.ddMin || A.r[i] > K.rsiMax) return null;
+      let minRec = Infinity, minPrima = Infinity;
+      for (let k = i - f + 1; k <= i; k++) minRec = Math.min(minRec, A.lo[k]);
+      for (let k = i - 30; k <= i - f; k++) minPrima = Math.min(minPrima, A.lo[k]);
+      if (!(minRec > minPrima) || !(px > A.op[i])) return null;
+      const stop = minPrima - K.stopPad * atr; let ob = A.e50[i]; if (!(ob > px + atr)) ob = px + 3 * atr;
+      if (!(stop > 0 && stop < px)) return null;
+      return {score: dd / 10 + (50 - A.r[i]) / 10, dimensione: 1 / 3, maxCandele: Math.round(K.giorni), limiti: {stopMaxAtr: 6, obMaxAtr: 10},
+        livelli: {tipo: 'prezzo', stop, obiettivo: ob}, motivo: 'rimbalzo lungo: −' + dd.toFixed(0) + '% dal massimo · RSI ' + A.r[i].toFixed(0) + ' · nessun nuovo minimo da ' + f + ' giorni'};
+    }
   }
 };
 // 🧭 OPPORTUNISTA: non ha regole proprie. A ogni candela guarda il tipo di mercato (ADX e medie) e tra le strategie ACCESE
 // sceglie con regole FISSE: tendenza → Trend / Slancio, laterale → Rimbalzo, Rottura e strategie iniettate sempre ammesse;
 // tra quelle che danno segnale tiene il punteggio più alto. La posizione si ricorda la strategia scelta ed esce con le SUE regole.
 // Il Lab lo prova come una strategia unica (stesse regole, stessi costi).
-const REGIME = {trend: 'tendenza', slancio: 'tendenza', rimbalzo: 'laterale'};
+const REGIME = {trend: 'tendenza', slancio: 'tendenza', rimbalzo: 'laterale', capitolazione: 'discesa'};
 STRATEGIE.opportunista = {
   id: 'opportunista', nome: '🧭 Opportunista', ordineConsigliato: 'mercato', multi: true,
   descr: 'sceglie da solo strategia e timeframe tra quelli accesi, in base al tipo di mercato',
-  aiuto: 'Non ha regole proprie. A ogni candela chiusa misura il mercato: ADX alto e media 20 sopra la 50 = TENDENZA (ammessi Trend e Slancio), ADX basso = LATERALE (ammesso Rimbalzo); Rottura e le strategie aggiunte da te sono sempre ammesse. Tra le strategie accese che danno segnale sceglie quella col punteggio più alto; nel bot guarda tutti i timeframe accesi e tiene il segnale migliore, con una sola posizione per crypto. Ogni posizione esce con le regole della strategia che l\'ha aperta. Le regole di scelta sono fisse: il Lab le prova come una strategia unica.',
+  aiuto: 'Non ha regole proprie. A ogni candela chiusa misura il mercato: ADX alto e media 20 sopra la 50 = TENDENZA (ammessi Trend e Slancio), ADX basso = LATERALE (ammesso Rimbalzo); ADX alto con media 20 sotto la 50 = DISCESA FORTE (ammessa solo Capitolazione, metà importo); Rottura e le strategie aggiunte da te sono ammesse tranne in discesa forte. Il Rimbalzo lungo non viene usato (è per bot dedicati). Tra le strategie accese che danno segnale sceglie quella col punteggio più alto; nel bot guarda tutti i timeframe accesi e tiene il segnale migliore, con una sola posizione per crypto. Ogni posizione esce con le regole della strategia che l\'ha aperta. Le regole di scelta sono fisse: il Lab le prova come una strategia unica.',
   parametri: {adxT: par(25, 15, 40, 1, 'ADX tendenza', 'Sopra questo valore (con media 20 sopra la 50) il mercato è in tendenza.'), adxL: par(20, 10, 30, 1, 'ADX laterale', 'Sotto questo valore il mercato è laterale.')},
   segnale(A, K) {
     const A0 = A._0, i = A.i; if (!A0) return null;
     if (!A0.adx) BS.ind.estendi(A0);
     const adx = A0.adx ? A0.adx[i] : null, tend = adx != null && adx >= K.adxT && A.e20[i] > A.e50[i], lat = adx != null && adx <= K.adxL;
-    const reg = tend ? 'tendenza' : lat ? 'laterale' : 'misto';
+    const giu = adx != null && adx >= K.adxT && A.e20[i] < A.e50[i];
+    const reg = tend ? 'tendenza' : giu ? 'discesa' : lat ? 'laterale' : 'misto';
     let best = null;
     for (const id of attive()) {
-      if (id === 'opportunista') continue;
-      const r = REGIME[id]; if (r && reg !== 'misto' && r !== reg) continue;
+      if (id === 'opportunista' || STRATEGIE[id].lungo) continue;
+      const r = REGIME[id]; if (reg === 'discesa' ? r !== 'discesa' : r && reg !== 'misto' && r !== reg) continue;
       const s = segnale(id, A, parametri(id, (BS.strategie.mod || {})[id])); if (!s) continue;
       if (!best || s.score > best.s.score) best = {id, s};
     }
     if (!best) return null;
-    return Object.assign({}, best.s, {strategia: best.id, motivo: '🧭 ' + STRATEGIE[best.id].nome + ' · mercato ' + reg + (adx != null ? ' (ADX ' + adx.toFixed(0) + ')' : '') + ' · ' + best.s.motivo});
+    return Object.assign({}, best.s, {strategia: best.id, regime: reg, adx: adx != null ? Math.round(adx) : null, motivo: '🧭 ' + STRATEGIE[best.id].nome + ' · mercato ' + reg + (adx != null ? ' (ADX ' + adx.toFixed(0) + ')' : '') + ' · ' + best.s.motivo});
   },
   esci() { return null; }   // le uscite sono quelle della strategia scelta (pos.strategia)
 };

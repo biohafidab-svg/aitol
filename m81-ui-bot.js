@@ -52,6 +52,8 @@ function impostazioniBot(b) {
     (opp ? UI.et('TIMEFRAME (più di uno)', 'L\'Opportunista guarda tutti i timeframe accesi e per ogni crypto tiene il segnale migliore (una sola posizione per crypto). Spegni quelli che non vuoi. Per le crypto solo-Solana 30m e 2h non esistono e vengono saltati.') +
         '<div class="bs-seg">' + BS.TF_ELENCO.map(t => '<button data-az="oppTf" data-bot="' + id + '" data-v="' + t + '"' + (b.opp.tfs.includes(t) ? ' class="on"' : '') + '>' + t + '</button>').join('') + '</div>' +
         '<div class="mut" style="font-size:10.5px;margin:2px 0 4px">usa le strategie ACCESE nella pagina STRATEGIE: ' + h(att.filter(x => x !== 'opportunista').map(x => BS.strategie.ELENCO[x].nome).join(', ')) + '</div>'
+      : st.lungo ? UI.et('ORIZZONTE (timeframe 1d fisso)', 'Quanto tempo al massimo tiene ogni posizione. A metà orizzonte, se una posizione è ferma e c\'è una crypto più promettente, la cambia; alla fine esce comunque.') +
+        '<div class="bs-seg">' + [[7, '1 settimana'], [30, '1 mese'], [60, '2 mesi'], [90, '3 mesi']].map(([v, t]) => '<button data-az="lungoG" data-bot="' + id + '" data-v="' + v + '"' + ((b.lungo || {}).giorni === v ? ' class="on"' : '') + '>' + t + '</button>').join('') + '</div>'
       : UI.et('TIMEFRAME', 'Durata di ogni candela. Il bot decide solo quando una candela si chiude.') + UI.seg(B('tf'), b.tf, BS.TF_ELENCO.map(t => [t, t]))) +
     UI.et('ORDINE', 'Mercato: compra subito al prezzo attuale. Limite: aspetta che il prezzo scenda al livello; compra solo se, quando lo tocca, il prezzo attuale non supera livello + tolleranza (limite onesto). Contano solo le candele dopo l\'ordine.') +
     UI.seg(B('ordine.tipo'), O.tipo, [['mercato', '🛒 a mercato'], ['limite', '🎯 limite']]) +
@@ -78,6 +80,14 @@ function impostazioniBot(b) {
       : UI.campo('rischio per operazione %', B('soldi.rischioPct'), S.rischioPct, {tipo: 'num', aiuto: 'Quanto del budget accetti di perdere se scatta lo stop. L\'importo si calcola dalla distanza dello stop: stop vicino = importo più grande.'})) +
     UI.campo('freno: perdita max $', B('soldi.frenoUsd'), S.frenoUsd, {tipo: 'num', aiuto: 'Se la perdita totale (chiusa + ancora aperta) arriva qui, il bot non compra più. Le uscite continuano sempre.'}) + '</div>' +
     UI.ck('al freno vendi tutto', B('soldi.vendiAlFreno'), S.vendiAlFreno, 'Se acceso, quando scatta il freno vende anche le posizioni aperte.');
+  const Sm = b.smart || {};
+  const smart = () => UI.ck('gestione smart', B('smart.attivo'), !!Sm.attivo, 'Un interruttore per più regole di protezione. Ogni valore a 0 spegne solo quella regola. Nei dettagli del bot vedi ogni giorno quanti acquisti ha fatto, ridotto o saltato: se blocca troppo, spegnila.') +
+    (Sm.attivo ? '<div class="bs-f">' +
+      UI.campo('rischio per operazione %', B('smart.rischioPct'), Sm.rischioPct, {tipo: 'num', aiuto: 'L\'importo si calcola dallo stop: se lo stop scatta perdi circa questa percentuale del budget. Stop vicino = importo più grande, stop lontano = più piccolo. Mai oltre budget ÷ posizioni max. 0 = importo normale del bot.'}) +
+      UI.campo('taglio con BTC in ribasso %', B('smart.mercatoPct'), Sm.mercatoPct, {tipo: 'num', aiuto: 'Se BTC è sotto la media di 200 giorni e la media scende, compra meno di questa percentuale (50 = metà). Non blocca: riduce. 100 = non compra. 0 = spenta.'}) +
+      UI.campo('posizioni simili max', B('smart.gruppoMax'), Sm.gruppoMax, {tipo: 'int', aiuto: 'Crypto diverse che negli ultimi 30 giorni si sono mosse quasi uguali (correlazione ≥ 0,8) contano come la stessa scommessa: oltre questo numero salta la nuova. 0 = spenta.'}) +
+      UI.campo('freno del giorno %', B('smart.frenoGiornoPct'), Sm.frenoGiornoPct, {tipo: 'num', aiuto: 'Se la perdita di oggi (chiusa + ancora aperta) supera questa percentuale del budget, niente nuovi acquisti fino a domani. Le uscite continuano. 0 = spento.'}) +
+      UI.campo('impatto massimo sul prezzo %', B('smart.impattoPct'), Sm.impattoPct, {tipo: 'num', aiuto: 'Per le crypto solo-Solana: se il tuo ordine sposterebbe il prezzo più di così (liquidità bassa), non compra. 0 = spento.'}) + '</div>' : '');
   const uscite = () => UI.et('STOP', 'Dalla strategia: ' + (st.id === 'rimbalzo' ? 'sotto la zona di supporto.' : 'a ' + BS.strategie.parametri(st.id, BS.app.S.impostazioni.paramStrategie[st.id]).slK + ' ATR dall\'ingresso.') + ' Oppure una percentuale fissa.') +
     UI.seg(B('uscite.stop.modo'), U.stop.modo, [['strategia', 'dalla strategia'], ['pct', 'percentuale']]) + (U.stop.modo === 'pct' ? '<div class="bs-f">' + UI.campo('stop −%', B('uscite.stop.pct'), U.stop.pct, {tipo: 'num'}) + '</div>' : '') +
     UI.et('OBIETTIVO') + UI.seg(B('uscite.obiettivo.modo'), U.obiettivo.modo, [['strategia', 'dalla strategia'], ['pct', 'percentuale']]) + (U.obiettivo.modo === 'pct' ? '<div class="bs-f">' + UI.campo('obiettivo +%', B('uscite.obiettivo.pct'), U.obiettivo.pct, {tipo: 'num'}) + '</div>' : '') +
@@ -92,10 +102,19 @@ function impostazioniBot(b) {
     (st.esci ? UI.ck('uscita a regola della strategia', B('uscite.regola'), U.regola, st.id === 'trend' ? 'Esce anche quando la media 20 scende sotto la 50 (fine del trend).' : 'Esce anche quando la candela chiude sotto la media 20.') : '');
   return UI.sez('bs' + id, '🎯 Strategia e ordine', h(st.nome) + ' · ' + b.tf, strategia) +
     UI.sez('bu' + id, '🪙 Crypto', b.universo.lista.length + ' · ' + h((BS.UNIVERSI[b.universo.tipo] || {nome: ''}).nome.replace(/^\S+ /, '')), crypto) +
+    UI.sez('bg' + id, '🛡 Gestione smart', Sm.attivo ? 'accesa' : 'spenta', smart) +
     UI.sez('bm' + id, '💰 Soldi e rischio', u.usd(S.budget) + ' · ' + (S.importoModo === 'fisso' ? u.usd(S.importo) : S.rischioPct + '%'), soldi) +
     UI.sez('bx' + id, '🛡 Uscite e protezione', [U.pareggio.attivo ? 'pareggio' : '', U.trailing.attivo ? 'trailing' : ''].filter(Boolean).join(' · ') || 'solo stop/obiettivo', uscite);
 }
 
+// riga 🛡 smart: cosa ha fatto oggi la gestione smart
+function rigaSmart(b) {
+  if (!(b.smart && b.smart.attivo)) return '';
+  const g = new Date(BS.app.ctx.ora()).toLocaleDateString('it-IT'), c = b.sc && b.sc.g === g ? b.sc : {comprati: 0, ridotti: 0, saltati: {}};
+  const sal = Object.entries(c.saltati), n = sal.reduce((s, [, v]) => s + v, 0);
+  return '<div style="font-size:11.5px;margin-top:3px">🛡 smart · oggi: comprati ' + c.comprati + ' · ridotti ' + c.ridotti + ' · saltati ' + n + (n ? ' (' + h(sal.map(([k, v]) => k + ' ' + v).join(', ')) + ')' : '') +
+    (BS.app.S.mercato && BS.app.S.mercato.btcRibasso ? ' · <span class="dn">BTC in ribasso</span>' : '') + '</div>';
+}
 // ---------- dettagli come aioiii Lite: Salute · Curva P/L · riquadri · posizioni aperte · ricomincia/elimina · ultime operazioni ----------
 const tile = (ic, et, v) => '<div class="bs-tile"><i>' + ic + ' ' + h(et) + '</i><b>' + v + '</b></div>';
 function curva(b) {
@@ -120,7 +139,7 @@ function dettagli(b) {
   const dd = BS.app.S.diario ? (() => { let c = 0, pk = 0, m = 0; S.diario.filter(x => x.b === b.id).forEach(x => { c += x.pnl || 0; pk = Math.max(pk, c); m = Math.max(m, pk - c); }); return m; })() : 0;
   const imp = so.importoModo === 'fisso' ? u.usd(so.importo) : so.rischioPct + '% di rischio';
   return '<div class="bs-det">' + UI.sez('bi' + b.id, '⚙️ Impostazioni · strategia, crypto, soldi, uscite', '', () => impostazioniBot(b) + salvato(b), false) +
-    '<h3>Salute</h3><div style="font-size:12px">' + salute(b) + (attesa ? ' · ⏳ ' + attesa + ' crypto in attesa del semaforo' : '') + '</div>' +
+    '<h3>Salute</h3><div style="font-size:12px">' + salute(b) + (attesa ? ' · ⏳ ' + attesa + ' crypto in attesa del semaforo' : '') + '</div>' + rigaSmart(b) +
     '<h3>Curva P/L</h3>' + curva(b) +
     '<h3>Dettagli</h3><div class="bs-tiles">' +
       tile('⏱', 'In esecuzione da', b.acceso && b.accesoDa ? UI.durata(now - b.accesoDa) : 'spento') + tile('🗂', 'Creato', b.creato > 0 ? UI.fa(now - b.creato) : '—') + tile('🔢', 'Posizioni massime', so.posMax || '—') +
@@ -224,6 +243,7 @@ Object.assign(UI.azioni, {
   ordMenu: () => { UI.V.ordAperto = !UI.V.ordAperto; UI.render(); },
   ordSet: el => { const k = el.dataset.v, O = UI.V.ord; UI.V.ord = O.k === k ? {k, d: -O.d} : {k, d: 1}; UI.V.ordAperto = false; try { localStorage.setItem('aitol_ord', JSON.stringify(UI.V.ord)); } catch (e) {} UI.render(); },
   miniSw: () => { UI.V.mini = !UI.V.mini; UI.V.miniAperti = {}; try { localStorage.setItem('aitol_mini', JSON.stringify(UI.V.mini)); } catch (e) {} document.body.classList.toggle('mini', UI.V.mini); if (UI.V.mini) Object.keys(UI.V.aperte).forEach(k => { UI.V.aperte[k] = false; }); UI.render(); },
+  lungoG: el => { const b = trovaBot(el.dataset.bot); b.lungo = b.lungo || {}; b.lungo.giorni = +el.dataset.v; BS.app.salva(); UI.botCambiato(b); UI.render(); },
   scadLim: el => { const b = trovaBot(el.dataset.bot); b.ordine.scadenzaOre = +el.dataset.v; BS.app.salva(); UI.botCambiato(b); UI.render(); },
   oppTf: el => { const b = trovaBot(el.dataset.bot), t = el.dataset.v, L = b.opp.tfs; if (L.includes(t)) { if (L.length === 1) { UI.avvisa('Serve almeno un timeframe'); return; } b.opp.tfs = L.filter(x => x !== t); } else b.opp.tfs = BS.TF_ELENCO.filter(x => L.includes(x) || x === t); BS.app.salva(); UI.botCambiato(b); UI.render(); },
   annullaOrdine: async el => {
@@ -272,7 +292,7 @@ Object.assign(UI.azioni, {
     BS.app.ctx.log(b, '✋ vendi e annulla: ' + b.posizioni.length + ' vendite richieste' + (n ? ', ' + n + ' ordini limite annullati' : ''), 'info'); BS.app.salva(); UI.render(); BS.app.giroOra();
   },
   nuovoBot: () => {
-    const A = BS.app, b = BS.config.nuovoBot({ora: A.ctx.ora()}); b.id = A.S.seq++; b.nome = 'Bot ' + (A.S.bots.length + 1);
+    const A = BS.app, b = BS.config.nuovoBot({ora: A.ctx.ora()}); b.id = A.S.seq++; b.smart.attivo = true; b.nome = 'Bot ' + (A.S.bots.length + 1);
     A.S.bots.push(b); UI.V.aperte['det' + b.id] = true; UI.V.aperte['bi' + b.id] = true; UI.salvaUI();
     A.ctx.log(b, '＋ creato ' + b.nome + ' (spento: controlla le impostazioni e accendilo)', 'info'); A.salva(); UI.render();
     setTimeout(() => { const c = document.querySelectorAll('.bs-card'); const el = c[c.length - 1]; if (el) el.scrollIntoView({behavior: 'smooth'}); }, 50);

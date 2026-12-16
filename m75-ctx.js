@@ -9,7 +9,7 @@ BS.creaCtx = function ({S, fonte, storage, esecutori, suLog}) {
     ora: () => fonte.ora(),
     esecutore: bot => (esecutori && esecutori[bot.modo]) || (bot.modo === 'sim' ? sim : null) || {reale: true, invia: async () => ({stato: 'fallito', errore: 'modalità reale non disponibile'}), verifica: async () => ({stato: 'incerto'})},
     salva: () => { if (storage) BS.stato.salva(storage, S, ctx.ora()); },
-    log: (bot, testo, tipo) => { BS.stato.log(S, ctx.ora(), bot, testo, tipo); if (suLog) suLog(); },
+    log: (bot, testo, tipo) => { BS.stato.log(S, ctx.ora(), bot, testo, tipo); if (bot && /^⏭/.test(String(testo)) && BS.motore) BS.motore.contaSalto(bot, String(testo), ctx.ora()); if (suLog) suLog(); },
     // stato delle fonti (per la 🔔). Una fonte diventa ROSSA solo se l'errore dura 1 minuto o se in 5 minuti ci sono almeno 5 errori
     // (così un servizio che ogni tanto rifiuta una richiesta non riempie il log); torna verde dopo 5 minuti senza errori.
     erroreRete: (chi, e) => { const m = String(e && e.message || e), t = Date.now(), r = rete[chi] = rete[chi] || {};

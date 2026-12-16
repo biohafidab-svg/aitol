@@ -49,6 +49,9 @@ function nuovoBot(o = {}) {
     strategia: strat, tf: o.tf || '1h',
     ordine: {tipo: o.ordine || BS.strategie.ELENCO[strat].ordineConsigliato, distAtr: 0.3, tolPct: 0.2, scadenzaOre: 4},
     opp: {tfs: ['15m', '1h', '4h']},
+    lungo: {giorni: 30},   // 🌊 Rimbalzo lungo: orizzonte in giorni
+    // 🛡 GESTIONE SMART (un interruttore): 0 = quella regola spenta
+    smart: {attivo: false, rischioPct: 1, mercatoPct: 50, gruppoMax: 2, frenoGiornoPct: 5, impattoPct: 1},
     universo: {tipo: o.universo || 'eco', lista: u.copia((BS.UNIVERSI[o.universo || 'eco'] || BS.UNIVERSI.eco).lista)},
     soldi: {budget, importoModo: 'fisso', importo: liv.importo, rischioPct: 1, posMax: liv.posMax, frenoUsd: u.r6(budget * liv.frenoPct / 100), vendiAlFreno: false, livello: o.livello || 'normale'},
     uscite: {
@@ -82,6 +85,18 @@ function controllaBot(b) {
   if (!(u.num(O.distAtr) && O.distAtr >= 0 && O.distAtr <= 3)) e.push('distanza del limite tra 0 e 3 ATR');
   if (![0, 1, 4, 12, 24].includes(O.scadenzaOre)) e.push('scadenza del limite: 1, 4, 12, 24 ore oppure mai');
   if (b.strategia === 'opportunista' && !(b.opp && b.opp.tfs && b.opp.tfs.length)) e.push('🧭 Opportunista: accendi almeno un timeframe');
+  const Sm = b.smart;
+  if (Sm && Sm.attivo) {
+    if (!(Sm.rischioPct >= 0 && Sm.rischioPct <= 20)) e.push('smart: rischio per operazione tra 0 e 20%');
+    if (!(Sm.mercatoPct >= 0 && Sm.mercatoPct <= 100)) e.push('smart: taglio in ribasso tra 0 e 100%');
+    if (!(Number.isInteger(Sm.gruppoMax) && Sm.gruppoMax >= 0 && Sm.gruppoMax <= 10)) e.push('smart: posizioni simili tra 0 e 10');
+    if (!(Sm.frenoGiornoPct >= 0 && Sm.frenoGiornoPct <= 50)) e.push('smart: freno del giorno tra 0 e 50%');
+    if (!(Sm.impattoPct >= 0 && Sm.impattoPct <= 10)) e.push('smart: impatto massimo tra 0 e 10%');
+  }
+  if (b.strategia === 'rimbalzoLungo') {
+    if (b.tf !== '1d') e.push('🌊 Rimbalzo lungo usa solo il timeframe 1d');
+    if (!(b.lungo && [7, 30, 60, 90].includes(b.lungo.giorni))) e.push('🌊 Rimbalzo lungo: orizzonte 1 settimana, 1, 2 o 3 mesi');
+  }
   if (U.stop.modo === 'pct' && !(u.num(U.stop.pct) && U.stop.pct > 0 && U.stop.pct < 50)) e.push('stop % tra 0 e 50');
   if (U.obiettivo.modo === 'pct' && !(u.num(U.obiettivo.pct) && U.obiettivo.pct > 0 && U.obiettivo.pct <= 500)) e.push('obiettivo % deve essere > 0');
   if (U.pareggio.attivo && !(U.pareggio.livelloPct >= 0 && U.pareggio.livelloPct < U.pareggio.attivaPct)) e.push('pareggio: il livello dello stop deve essere sotto la soglia che lo attiva');

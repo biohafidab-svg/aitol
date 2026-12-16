@@ -9,7 +9,7 @@ const u = BS.u;
 const MEME = ['BONK', 'WIF', 'POPCAT', 'MEW', 'BOME', 'PENGU', 'FARTCOIN', 'MOODENG', 'GIGA', 'PNUT'];
 const OGNI = {auto: 6 * 3600e3, nate: 15 * 60e3, semaforo: 6 * 3600e3};
 const FILTRI = {auto: {liqMin: 300000, etaGiorni: 7, max: 12}, nate: {liqMin: 20000, oreMin: 2, oreMax: 72, max: 10}};
-const voce = t => { const sym = 'sol:' + t.mint; BS.nomi[sym] = t.simbolo || u.corto(t.mint); return {sym, nome: BS.nomi[sym], mint: t.mint, dec: t.dec}; };
+const voce = t => { const sym = 'sol:' + t.mint; BS.nomi[sym] = t.simbolo || u.corto(t.mint); return {sym, nome: BS.nomi[sym], mint: t.mint, dec: t.dec, liq: t.liquidita > 0 ? Math.round(t.liquidita) : undefined}; };
 // sceglie il token giusto per un simbolo: verificato, simbolo identico, liquidità massima
 function scegli(lista, simbolo) {
   const L = lista.filter(t => t.verificato && String(t.simbolo).toUpperCase() === simbolo.toUpperCase() && !t.sus).sort((a, b) => b.liquidita - a.liquidita);

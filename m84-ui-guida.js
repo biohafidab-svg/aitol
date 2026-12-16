@@ -40,7 +40,7 @@ Object.assign(UI.azioni, {
   gPassa: el => { G.passo = +el.dataset.v; disegna(); },
   gLivello: el => { G.livello = el.dataset.v; disegna(); },
   gAvvia: () => {
-    const A = BS.app, b = BS.config.nuovoBot({livello: G.livello, strategia: 'trend', tf: '1h', universo: 'eco', acceso: true, ora: A.ctx.ora()});
+    const A = BS.app, b = BS.config.nuovoBot({livello: G.livello, strategia: 'trend', tf: '1h', universo: 'eco', acceso: true, ora: A.ctx.ora()}); b.smart.attivo = true;
     b.id = A.S.seq++; b.nome = 'Bot ' + (A.S.bots.length + 1); b.accesoDa = A.ctx.ora();
     A.S.bots.push(b); A.S.impostazioni.guidaFatta = true;
     A.ctx.log(b, '▶️ ' + b.nome + ' creato e acceso dalla procedura guidata (simulazione · ' + BS.LIVELLI[G.livello].nome + ')', 'info');

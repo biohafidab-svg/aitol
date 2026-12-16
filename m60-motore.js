@@ -49,6 +49,59 @@ const strategiaConfermata = (S, bot) => { const T = bot.strategia === 'opportuni
 const UI_durata = ms => ms >= 864e5 ? Math.round(ms / 864e5 * 10) / 10 + ' giorni' : ms >= 3600e3 ? Math.round(ms / 3600e3 * 10) / 10 + ' ore' : Math.round(ms / 60e3) + ' min';
 const ultimaChiusaAttesa = (tf, now) => Math.floor(now / BS.TF[tf]) * BS.TF[tf] - BS.TF[tf];
 
+// ---------- 🛡 GESTIONE SMART ----------
+const oggi = ctx => new Date(ctx.ora()).toLocaleDateString('it-IT');
+const smartDi = b => b.smart && b.smart.attivo ? b.smart : null;
+const lungoDi = b => !!(BS.strategie.ELENCO[b.strategia] || {}).lungo;
+// contatori del giorno mostrati nel bot: comprati / ridotti / saltati (per motivo)
+function contaSmart(ctx, bot, tipo, motivo) {
+  const g = oggi(ctx); if (!bot.sc || bot.sc.g !== g) bot.sc = {g, comprati: 0, ridotti: 0, saltati: {}};
+  if (tipo === 'saltato') bot.sc.saltati[motivo] = (bot.sc.saltati[motivo] || 0) + 1; else bot.sc[tipo]++;
+}
+// contatori di TUTTI i segnali saltati (per la diagnosi), per categoria
+const CATEGORIE = [[/posizioni massime/, 'posizioni massime'], [/già in mano/, 'crypto già in un altro bot'], [/budget/, 'budget'], [/tetto/, 'tetto per crypto'],
+  [/lontano/, 'prezzo già lontano'], [/incoerenti/, 'stop/obiettivo incoerenti'], [/smart/, 'gestione smart'], [/semaforo|vietat|sblocco|mint/, 'regole crypto'], [/timeframe|saltato per/, 'timeframe non disponibile']];
+function contaSalto(bot, testo, ora) {
+  const g = new Date(ora).toLocaleDateString('it-IT'); if (!bot.salti || bot.salti.g !== g) bot.salti = {g, c: {}};
+  const cat = (CATEGORIE.find(([re]) => re.test(testo)) || [0, 'altro'])[1]; bot.salti.c[cat] = (bot.salti.c[cat] || 0) + 1;
+}
+// freno del giorno: perdita chiusa oggi + quella ancora aperta
+function frenoGiorno(ctx, bot) {
+  const sm = smartDi(bot); if (!sm || !(sm.frenoGiornoPct > 0)) return '';
+  const chiusa = bot.giorno === oggi(ctx) ? (bot.pnlGiorno || 0) : 0, perdita = -(chiusa + nonRealizzato(bot)), soglia = bot.soldi.budget * sm.frenoGiornoPct / 100;
+  return perdita >= soglia ? '🛑 freno del giorno (smart): perdita di oggi ' + u.usd(perdita) + ' ≥ ' + sm.frenoGiornoPct + '% del budget · riprova domani' : '';
+}
+// correlazione dei rendimenti giornalieri (ultimi 30 giorni)
+function correlazione(a, b) {
+  const ra = [], rb = [], m = new Map(b.map(k => [k.t, k.c]));
+  for (let i = 1; i < a.length; i++) { const x = m.get(a[i].t), y = m.get(a[i - 1].t); if (x > 0 && y > 0) { ra.push(a[i].c / a[i - 1].c - 1); rb.push(x / y - 1); } }
+  const n = ra.length; if (n < 15) return null;
+  const ma = ra.reduce((s, x) => s + x, 0) / n, mb = rb.reduce((s, x) => s + x, 0) / n;
+  let sab = 0, saa = 0, sbb = 0; for (let i = 0; i < n; i++) { const da = ra[i] - ma, db = rb[i] - mb; sab += da * db; saa += da * da; sbb += db * db; }
+  return saa > 0 && sbb > 0 ? sab / Math.sqrt(saa * sbb) : null;
+}
+async function simili(ctx, bot, sym) {
+  const g = async s => { try { const c = await ctx.fonte.candele(s, '1d', 40); return c && c.length ? c.slice(-31) : null; } catch (e) { return null; } };
+  const a = await g(sym); if (!a) return 0; let n = 0;
+  for (const p of bot.posizioni) { if (p.sym === sym) continue; const b = await g(p.sym); const r = b ? correlazione(a, b) : null; if (r != null && r >= 0.8) n++; }
+  return n;
+}
+// mercato: BTC sotto la media 200 giorni E media in discesa = ribasso (calcolato ogni 6 ore)
+async function regimeBtc(ctx) {
+  const S = ctx.S, now = ctx.ora(); S.mercato = S.mercato || {};
+  if (S.mercato.btcRegT && now - S.mercato.btcRegT < 6 * 3600e3) return;
+  try {
+    const c = await ctx.fonte.candele('BTCUSDT', '1d', 260); S.mercato.btcRegT = now;
+    if (!c || c.length < 220) return;
+    const e = BS.ind.ema(c.map(k => k.c), 200), i = c.length - 1, giu = c[i].c < e[i] && e[i] < e[i - 10];
+    if (giu !== !!S.mercato.btcRibasso) ctx.log(null, giu ? '🐻 mercato in ribasso (BTC sotto la media 200 giorni e in discesa): i bot smart e il Rimbalzo lungo comprano meno' : '🐂 BTC non più in ribasso: importi normali', giu ? 'avviso' : 'info');
+    S.mercato.btcRibasso = giu;
+  } catch (e) { ctx.erroreRete && ctx.erroreRete('Binance · candele', e); }
+}
+
+// mercato al momento del segnale (per la diagnosi)
+const indDi = (A, sig) => { const i = A.i, r2 = x => Math.round(x * 100) / 100;
+  return {rsi: Math.round(A.r[i]), vol: r2(A.volRatio), distE20: r2((A.close - A.e20[i]) / A.atr), atrPct: r2(A.atr / A.close * 100), adx: sig && sig.adx != null ? sig.adx : null}; };
 // una riga di log per motivo, non una a ogni giro
 function logUnaVolta(ctx, bot, chiave, testo, tipo) {
   bot._visti = bot._visti || {};
@@ -70,6 +123,7 @@ async function giro(ctx) {
     try { const v = await ctx.fonte.btc24h(); S.mercato.btc24h = v; S.mercato.btcT = now; ctx.okRete && ctx.okRete('Binance · BTC 24h'); if (u.num(v) && v <= -I.pausaBtc.sogliaPct) pausa = '₿ pausa: BTC ' + u.pct(v) + ' in 24h (soglia −' + I.pausaBtc.sogliaPct + '%)'; }
     catch (e) { ctx.erroreRete && ctx.erroreRete('Binance · BTC 24h', e); }
   }
+  if (S.bots.some(b => b.acceso && ((smartDi(b) && smartDi(b).mercatoPct > 0) || lungoDi(b)))) await regimeBtc(ctx);
   if (pausa !== (S.mercato.pausa || '')) { ctx.log(null, pausa ? '⏸ ' + pausa + ' · niente nuovi acquisti, le uscite continuano' : '▶️ pausa BTC finita: acquisti di nuovo consentiti', pausa ? 'avviso' : 'info'); S.mercato.pausa = pausa; }
   for (const bot of S.bots) {
     try { await giroBot(ctx, bot, prezzi, pausa, assente); }
@@ -84,10 +138,10 @@ async function giroBot(ctx, bot, prezzi, pausa, assente) {
     bot.impUsate = bot.impVer;
     if (bot.acceso && bot.impVer) ctx.log(bot, '⚙️ nuove impostazioni in uso: ' + (BS.strategie.ELENCO[bot.strategia] || {nome: bot.strategia}).nome + ' · ' + bot.tf + ' · ' + bot.universo.lista.length + ' crypto · ' + (bot.ordine.tipo === 'limite' ? 'limite' : 'mercato') + (bot.posizioni.length ? ' · le posizioni già aperte restano con le loro regole' : ''), 'info');
   }
-  const candele = async (sym, tf = bot.tf) => {   // le posizioni usano il LORO timeframe (anche se poi il bot è stato cambiato)
-    const k = sym + '|' + tf; if (k in cache) return cache[k];
+  const candele = async (sym, tf = bot.tf, n) => {   // le posizioni usano il LORO timeframe (anche se poi il bot è stato cambiato)
+    const k = sym + '|' + tf + '|' + (n || ''); if (k in cache) return cache[k];
     const fonte = String(sym).startsWith('sol:') ? 'GeckoTerminal · candele DEX' : 'Binance · candele';
-    try { cache[k] = await ctx.fonte.candele(sym, tf); ctx.okRete && ctx.okRete(fonte); } catch (e) { cache[k] = null; ctx.erroreRete && ctx.erroreRete(fonte, e); }
+    try { cache[k] = await (n ? ctx.fonte.candele(sym, tf, n) : ctx.fonte.candele(sym, tf)); ctx.okRete && ctx.okRete(fonte); } catch (e) { cache[k] = null; ctx.erroreRete && ctx.erroreRete(fonte, e); }
     return cache[k];
   };
   const P = BS.strategie.parametri(bot.strategia, S.impostazioni.paramStrategie[bot.strategia]);
@@ -109,7 +163,7 @@ async function giroBot(ctx, bot, prezzi, pausa, assente) {
         const r = X().suCandela(pos, k, U, false);
         if (r) { why = r.motivo; px = assente ? p : r.px; break; }           // app chiusa: si vende al prezzo di adesso (come farebbe il reale)
         pos.candele++;
-        if (X().scaduta(pos, U)) { why = 'tempo massimo'; px = p || k.c; break; }
+        if (X().scaduta(pos, U)) { why = pos.maxCandele > 0 && pos.candele >= pos.maxCandele ? 'fine orizzonte (' + pos.maxCandele + ' giorni)' : 'tempo massimo'; px = p || k.c; break; }
         if (U.regola) { A0 = A0 || BS.ind.analyze(c); if (A0) { const m = BS.strategie.esci(pos.strategia, BS.strategie.vista(A0, c, j), BS.strategie.parametri(pos.strategia, S.impostazioni.paramStrategie[pos.strategia])); if (m) { why = m; px = p || k.c; break; } } }
       }
     }
@@ -129,7 +183,7 @@ async function giroBot(ctx, bot, prezzi, pausa, assente) {
       const p = prezzi[pos.sym]; if (p > 0) await O().esegui(ctx, bot, {lato: 'VENDI', sym: pos.sym, qty: pos.qty, prezzoRif: p, posId: pos.id, motivo: 'freno di perdita'});
     }
   }
-  let blocco = !bot.acceso ? 'bot spento' : bot.modo === 'reale' && !realeAperto(S) ? '🔒 reale chiuso: nessuna strategia confermata dal Lab e sblocco manuale spento' : fr.bloccato ? '🛑 freno: perdita ' + u.usd(fr.perdita) + ' ≥ ' + u.usd(bot.soldi.frenoUsd) : pausa;
+  let blocco = !bot.acceso ? 'bot spento' : bot.modo === 'reale' && !realeAperto(S) ? '🔒 reale chiuso: nessuna strategia confermata dal Lab e sblocco manuale spento' : fr.bloccato ? '🛑 freno: perdita ' + u.usd(fr.perdita) + ' ≥ ' + u.usd(bot.soldi.frenoUsd) : frenoGiorno(ctx, bot) || pausa;
   if (blocco !== (bot.blocco || '')) {
     if (blocco && blocco !== 'bot spento') ctx.log(bot, '⛔ nuovi acquisti fermi: ' + blocco, 'avviso');
     else if (!blocco && bot.blocco && bot.blocco !== 'bot spento') ctx.log(bot, '✅ acquisti di nuovo consentiti', 'info');
@@ -152,20 +206,29 @@ async function giroBot(ctx, bot, prezzi, pausa, assente) {
     if (!(p > 0)) continue;
     if (p > max) { logUnaVolta(ctx, bot, 'lim' + o.id, '⏸ ' + o.nome + ': limite ' + u.prezzo(o.livello) + ' toccato, ma il prezzo ora è ' + u.prezzo(p) + ' (' + u.pct((p / o.livello - 1) * 100) + ', oltre la tolleranza ' + bot.ordine.tolPct + '%) → non compro, aspetto', 'info'); continue; }
     bot.ordini = bot.ordini.filter(x => x !== o);
-    await compra(ctx, bot, {sym: o.sym, nome: o.nome, mint: o.mint, dec: o.dec, tf: o.tf, sig: o.sig, atr: o.atr, tCandela: o.tCandela, motivo: '🎯 limite · ' + o.motivo}, p);
+    await compra(ctx, bot, {sym: o.sym, nome: o.nome, mint: o.mint, dec: o.dec, tf: o.tf, sig: o.sig, atr: o.atr, tCandela: o.tCandela, motivo: '🎯 limite · ' + o.motivo, ind: o.ind, liq: o.liq}, p);
   }
 
   // 5) nuovi segnali: una volta per candela chiusa, una posizione per crypto per bot
   if (blocco) return;
-  const cand = [], opp = bot.strategia === 'opportunista', TFS = opp ? BS.TF_ELENCO.filter(t => bot.opp && bot.opp.tfs.includes(t)) : [bot.tf];
+  const lungo = lungoDi(bot);
+  if (lungo) for (const pos of bot.posizioni.slice()) {   // 🌊 parti 2 e 3: solo se scende ancora di 1 e 2 ATR (e resta sopra lo stop)
+    if (!(pos.parti >= 1 && pos.parti < 3 && pos.atr0 > 0 && pos.parte > 0) || O().bloccata(bot, pos.sym)) continue;
+    const p = prezzi[pos.sym]; if (!(p > 0 && p <= pos.entry0 - pos.parti * pos.atr0 && p > pos.stop * 1.02)) continue;
+    const imp = u.r6(Math.min(pos.parte, disponibile(bot))); if (!(imp >= 1)) { logUnaVolta(ctx, bot, 'parte' + pos.id, '⏭ ' + pos.nome + ': parte ' + (pos.parti + 1) + ' non comprata, budget insufficiente', 'info'); continue; }
+    await O().esegui(ctx, bot, {lato: 'COMPRA', sym: pos.sym, importo: imp, prezzoRif: p, motivo: '🌊 parte ' + (pos.parti + 1) + ' di 3'}, {aggiungiA: pos.id, sig: {}, atr: pos.atr0, mint: pos.mint, dec: pos.dec, tf: pos.tf, strategia: pos.strategia});
+  }
+  const cand = [], opp = bot.strategia === 'opportunista', TFS = lungo ? ['1d'] : opp ? BS.TF_ELENCO.filter(t => bot.opp && bot.opp.tfs.includes(t)) : [bot.tf];
   for (const it of bot.universo.lista) {
     const sym = it.sym;
     if (haSym(bot, sym) || (bot.cool[sym] || 0) > now) continue;
     const vt = BS.universi.vietato(S, bot, it); if (vt) { logUnaVolta(ctx, bot, 'v' + sym, '⏭ ' + vt, 'info'); continue; }
+    if (lungo && String(sym).startsWith('sol:')) { logUnaVolta(ctx, bot, 'lsol' + sym, '⏭ ' + it.nome + ': il Rimbalzo lungo usa solo crypto con storia lunga su Binance (non le solo-Solana)', 'info'); continue; }
     let meglio = null;
     for (const tf of TFS) {   // 🧭 Opportunista: guarda tutti i timeframe accesi e tiene il segnale migliore (una posizione per crypto)
       if (String(sym).startsWith('sol:') && !BS.dex.GT_TF[tf]) { logUnaVolta(ctx, bot, 'gt' + tf, '⏭ ' + tf + ' saltato per le crypto solo-Solana: GeckoTerminal ha solo 5m, 15m, 1h, 4h, 1d', 'info'); continue; }
-      const c = await candele(sym, tf); if (!c || c.length < 60) continue;
+      const c = await candele(sym, tf, lungo ? 400 : undefined); if (!c || c.length < 60) continue;
+      if (lungo && c.length < 365) { logUnaVolta(ctx, bot, 'lst' + sym, '⏭ ' + it.nome + ': meno di un anno di storia, il Rimbalzo lungo la salta', 'info'); continue; }
       const last = c[c.length - 1]; if (last.t < ultimaChiusaAttesa(tf, now)) continue;   // dati non aggiornati: niente segnali
       const kc = opp ? sym + '|' + tf : sym;
       if ((bot.ultimaCandela[kc] || 0) >= last.t) continue; bot.ultimaCandela[kc] = last.t;
@@ -176,15 +239,21 @@ async function giroBot(ctx, bot, prezzi, pausa, assente) {
     if (meglio) cand.push(meglio);
   }
   cand.sort((a, b) => b.sig.score - a.sig.score);
+  // 🌊 rotazione: a metà orizzonte una posizione ferma lascia il posto a una crypto più promettente (una per giro)
+  if (lungo && cand.length && occupati(bot) >= bot.soldi.posMax) {
+    const ferma = bot.posizioni.filter(p => p.maxCandele > 0 && p.candele >= p.maxCandele / 2 && !O().bloccata(bot, p.sym) && prezzi[p.sym] > 0 && prezzi[p.sym] < p.entry + 0.5 * (p.atr0 || 0))
+      .sort((a, b) => prezzi[a.sym] / a.entry - prezzi[b.sym] / b.entry)[0];
+    if (ferma) await O().esegui(ctx, bot, {lato: 'VENDI', sym: ferma.sym, qty: ferma.qty, prezzoRif: prezzi[ferma.sym], posId: ferma.id, motivo: 'rotazione: ferma da metà orizzonte, ' + u.nome(cand[0].it.sym) + ' è più promettente'});
+  }
   for (const x of cand) {
     const sym = x.it.sym, nome = u.nome(sym);
     if (occupati(bot) >= bot.soldi.posMax) { ctx.log(bot, '⏭ ' + nome + ': segnale saltato, posizioni massime (' + bot.soldi.posMax + ')', 'info'); continue; }
     const cf = conflitto(S, bot, sym, x.it.mint, x.tf); if (cf) { ctx.log(bot, '⏭ ' + cf, 'info'); continue; }
     if (bot.ordine.tipo === 'limite') {
       const lim = u.num(x.sig.livello) ? x.sig.livello : x.A.close - bot.ordine.distAtr * x.A.atr; if (!(lim > 0)) continue;
-      if (x.p > 0 && x.p <= lim) { await compra(ctx, bot, {sym, nome, mint: x.it.mint, dec: x.it.dec, tf: x.tf, sig: x.sig, atr: x.A.atr, tCandela: x.A.t, motivo: x.sig.motivo}, x.p); continue; }
+      if (x.p > 0 && x.p <= lim) { await compra(ctx, bot, {sym, nome, mint: x.it.mint, dec: x.it.dec, tf: x.tf, sig: x.sig, atr: x.A.atr, tCandela: x.A.t, motivo: x.sig.motivo, ind: indDi(x.A, x.sig), liq: x.it.liq}, x.p); continue; }
       const sm = BS.config.scadenzaMs(bot.ordine, x.tf), lvL = X().livelliIniziali(bot.uscite, x.sig, lim, x.A.atr);
-      const o = {id: S.seq++, sym, nome, mint: x.it.mint, dec: x.it.dec, tf: x.tf, livello: lim, t0: now, scade: sm ? now + sm : null, stopP: lvL ? lvL.stop : null, toccato: false, sig: x.sig, atr: x.A.atr, tCandela: x.A.t, motivo: x.sig.motivo};
+      const o = {id: S.seq++, sym, nome, mint: x.it.mint, dec: x.it.dec, tf: x.tf, livello: lim, t0: now, scade: sm ? now + sm : null, stopP: lvL ? lvL.stop : null, toccato: false, sig: x.sig, atr: x.A.atr, tCandela: x.A.t, motivo: x.sig.motivo, ind: indDi(x.A, x.sig), liq: x.it.liq};
       bot.ordini.push(o); ctx.salva();
       ctx.log(bot, '📌 ' + nome + ': ordine limite a ' + u.prezzo(lim) + ' (ora ' + u.prezzo(x.p || x.A.close) + ', tolleranza +' + bot.ordine.tolPct + '%) · ' + (sm ? 'scade tra ' + UI_durata(sm) : 'senza scadenza') + ' · ' + x.sig.motivo, 'info');
       continue;
@@ -192,18 +261,30 @@ async function giroBot(ctx, bot, prezzi, pausa, assente) {
     const p = x.p; if (!(p > 0)) continue;
     const chase = u.num(x.sig.chase) ? x.sig.chase : 0.5;
     if (p > x.A.close + chase * x.A.atr || p < x.A.close - 0.5 * x.A.atr) { ctx.log(bot, '⏭ ' + nome + ': segnale saltato, prezzo già lontano dalla candela del segnale', 'info'); continue; }
-    await compra(ctx, bot, {sym, nome, mint: x.it.mint, dec: x.it.dec, tf: x.tf, sig: x.sig, atr: x.A.atr, tCandela: x.A.t, motivo: x.sig.motivo}, p);
+    await compra(ctx, bot, {sym, nome, mint: x.it.mint, dec: x.it.dec, tf: x.tf, sig: x.sig, atr: x.A.atr, tCandela: x.A.t, motivo: x.sig.motivo, ind: indDi(x.A, x.sig), liq: x.it.liq}, p);
   }
 }
 
 // controlli comuni prima di un acquisto (budget, posizioni, anti-doppione, tetto, livelli coerenti) e invio alla macchina degli ordini
 async function compra(ctx, bot, d, p) {
-  const S = ctx.S;
+  const S = ctx.S, sm = smartDi(bot), lungo = lungoDi(bot);
   if (occupati(bot) >= bot.soldi.posMax) { ctx.log(bot, '⏭ ' + d.nome + ': posizioni massime raggiunte', 'info'); return false; }
   const cf = conflitto(S, bot, d.sym, d.mint, d.tf); if (cf) { ctx.log(bot, '⏭ ' + cf, 'info'); return false; }
   const k = S.impostazioni.costi, att = p * (1 + k.slipPct / 100), lv = X().livelliIniziali(bot.uscite, d.sig, att, d.atr);
-  if (!lv) { ctx.log(bot, '⏭ ' + d.nome + ': segnale saltato, stop/obiettivo incoerenti col prezzo attuale', 'info'); return false; }
-  let imp = importo(bot, att, lv.stop);
+  if (!lv) { ctx.log(bot, '⏭ ' + d.nome + ': segnale saltato, stop/obiettivo incoerenti col prezzo attuale (o stop troppo lontano)', 'info'); return false; }
+  let imp = importo(bot, att, lv.stop), ridotto = '';
+  if (sm && sm.rischioPct > 0) {   // smart: importo dal rischio (perdita allo stop = rischio% del budget), mai oltre budget / posizioni max
+    const dist = (att - lv.stop) / att, d0 = disponibile(bot);
+    imp = dist > 0 ? u.r6(Math.min(bot.soldi.budget * sm.rischioPct / 100 / dist, bot.soldi.budget / Math.max(1, bot.soldi.posMax), d0)) : null;
+    if (!(imp >= 1)) imp = null;
+  }
+  if (imp != null && d.sig && d.sig.dimensione > 0 && d.sig.dimensione < 1) imp = u.r6(imp * d.sig.dimensione);   // capitolazione: metà · rimbalzo lungo: 1 parte su 3
+  const taglio = S.mercato && S.mercato.btcRibasso ? (sm ? sm.mercatoPct : lungo ? 50 : 0) : 0;
+  if (imp != null && taglio > 0) {
+    if (taglio >= 100) { contaSmart(ctx, bot, 'saltato', 'mercato in ribasso'); logUnaVolta(ctx, bot, 'smm', '⏭ smart: mercato in ribasso, nessun acquisto (taglio 100%)', 'info'); return false; }
+    imp = u.r6(imp * (1 - taglio / 100)); ridotto = ' · importo −' + taglio + '% (BTC in ribasso)';
+  }
+  if (imp != null && !(imp >= 1)) imp = null;
   if (imp != null && bot.modo === 'reale') {   // limiti del reale scritti nel codice + tetto per token delle nuove nate
     imp = Math.min(imp, u.r6(bot.soldi.budget * BS.reale.LIMITI.quotaOperazioneMax));
     if (bot.universo.tipo === 'nate') imp = Math.min(imp, S.impostazioni.tettoNate || 0);
@@ -211,10 +292,20 @@ async function compra(ctx, bot, d, p) {
   }
   if (imp == null) { ctx.log(bot, '⏭ ' + d.nome + ': segnale saltato, budget insufficiente (disponibile ' + u.usd(disponibile(bot)) + ')', 'info'); return false; }
   const tt = oltreTetto(S, bot, d.sym, imp); if (tt) { ctx.log(bot, '⏭ ' + d.nome + ': ' + tt, 'info'); return false; }
-  const r = await O().esegui(ctx, bot, {lato: 'COMPRA', sym: d.sym, importo: imp, prezzoRif: p, motivo: d.motivo},
-    {sig: d.sig, atr: d.atr, tCandela: d.tCandela, motivo: d.motivo, mint: d.mint, dec: d.dec, tf: d.tf || bot.tf, strategia: (d.sig && d.sig.strategia) || bot.strategia, stopPrevisto: lv.stop, obiettivoPrevisto: lv.obiettivo});
+  if (sm && sm.impattoPct > 0 && d.liq > 0) {   // impatto stimato sul prezzo: importo / metà della liquidità del pool
+    const imx = imp / (d.liq / 2) * 100;
+    if (imx > sm.impattoPct) { contaSmart(ctx, bot, 'saltato', 'liquidità'); ctx.log(bot, '⏭ smart: ' + d.nome + ' saltata, il tuo ordine sposterebbe il prezzo di circa ' + imx.toFixed(2) + '% (max ' + sm.impattoPct + '%)', 'info'); return false; }
+  }
+  if (sm && sm.gruppoMax > 0 && bot.posizioni.length >= sm.gruppoMax) {   // non comprare troppe crypto che si muovono insieme
+    const n = await simili(ctx, bot, d.sym);
+    if (n >= sm.gruppoMax) { contaSmart(ctx, bot, 'saltato', 'crypto simili'); ctx.log(bot, '⏭ smart: ' + d.nome + ' saltata, si muove come ' + n + ' posizioni già aperte (max ' + sm.gruppoMax + ' simili)', 'info'); return false; }
+  }
+  const r = await O().esegui(ctx, bot, {lato: 'COMPRA', sym: d.sym, importo: imp, prezzoRif: p, motivo: d.motivo + ridotto},
+    {sig: d.sig, atr: d.atr, tCandela: d.tCandela, motivo: d.motivo + ridotto, mint: d.mint, dec: d.dec, tf: d.tf || bot.tf, strategia: (d.sig && d.sig.strategia) || bot.strategia, stopPrevisto: lv.stop, obiettivoPrevisto: lv.obiettivo,
+      ind: d.ind || null, lungoGiorni: lungo ? (bot.lungo && bot.lungo.giorni) || 30 : null});
+  if (r === 'confermato' && sm) { contaSmart(ctx, bot, 'comprati'); if (ridotto) contaSmart(ctx, bot, 'ridotti'); }
   return r === 'confermato';
 }
 
-BS.motore = {giro, giroBot, compra, realeAperto, strategiaConfermata, freno, disponibile, impegnato, nonRealizzato, conflitto, oltreTetto, importo, occupati};
+BS.motore = {contaSalto, correlazione, frenoGiorno, regimeBtc, giro, giroBot, compra, realeAperto, strategiaConfermata, freno, disponibile, impegnato, nonRealizzato, conflitto, oltreTetto, importo, occupati};
 })(globalThis.BS = globalThis.BS || {});

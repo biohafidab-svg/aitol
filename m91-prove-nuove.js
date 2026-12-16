@@ -311,7 +311,7 @@ P.push(
     const c = BS.prove.serie(700, 41), A0 = BS.ind.analyze(c);
     let n = 0, ok = true, spente = 0;
     for (let i = 300; i < 700; i++) { const s = BS.strategie.segnale('opportunista', BS.strategie.vista(A0, c, i), BS.strategie.parametri('opportunista')); if (s) { n++; if (!BS.strategie.ELENCO[s.strategia] || s.strategia === 'opportunista' || !/🧭/.test(s.motivo)) ok = false; } }
-    BS.strategie.impostaSpente(['trend', 'rimbalzo', 'rottura', 'slancio']);
+    BS.strategie.impostaSpente(['trend', 'rimbalzo', 'rottura', 'slancio', 'capitolazione']);
     for (let i = 300; i < 700; i++) if (BS.strategie.segnale('opportunista', BS.strategie.vista(A0, c, i), BS.strategie.parametri('opportunista'))) spente++;
     BS.strategie.impostaSpente([]);
     atteso(ok, 'segnale senza strategia scelta valida');
@@ -338,6 +338,81 @@ P.push(
     const finder = (r, c) => [0, 6].every(k => B[r + k][c] && B[r][c + k]) && !B[r + 1][c + 1] && B[r + 3][c + 3];
     atteso(finder(0, 0) && finder(0, N - 7) && finder(N - 7, 0), 'riquadri di posizione sbagliati');
     return 'QR ' + N + '×' + N;
+  }}
+,
+  {nome: '🩸 Capitolazione: compra dopo un crollo di panico solo quando la candela gira, metà importo; l\'Opportunista in forte discesa usa solo lei', async fn() {
+    const H = 3600e3, c = [];
+    let p = 200; for (let i = 0; i < 150; i++) { const o = p; p *= 0.996; c.push({t: i * H, o, h: o * 1.003, l: p * 0.997, c: p, v: 100, ct: i * H + H - 1}); }   // discesa lunga e regolare
+    for (let i = 0; i < 4; i++) { const o = p; p *= 0.94; c.push({t: c.length * H, o, h: o * 1.002, l: p * 0.99, c: p, v: 600, ct: c.length * H + H - 1}); }   // crollo con volume
+    const o = p, cl = p * 1.08; c.push({t: c.length * H, o, h: cl * 1.002, l: o * 0.97, c: cl, v: 400, ct: c.length * H + H - 1});   // candela che gira
+    const A0 = BS.ind.analyze(c), A = BS.strategie.vista(A0, c, c.length - 1);
+    const s = BS.strategie.segnale('capitolazione', A, BS.strategie.parametri('capitolazione'));
+    atteso(s && s.dimensione === 0.5 && s.livelli.stop < A.close && s.livelli.obiettivo > A.close, 'capitolazione non riconosciuta: ' + JSON.stringify(s));
+    const A1 = BS.strategie.vista(A0, c, c.length - 2);   // candela prima: crollo ma non ha ancora girato
+    atteso(!BS.strategie.segnale('capitolazione', A1, BS.strategie.parametri('capitolazione')), 'ha comprato prima che la candela girasse');
+    const so = BS.strategie.segnale('opportunista', A, BS.strategie.parametri('opportunista'));
+    atteso(so && so.strategia === 'capitolazione' && so.regime === 'discesa', 'Opportunista in discesa forte: atteso capitolazione, ottenuto ' + (so && so.strategia + ' / ' + so.regime));
+    let altre = 0; for (let i = 100; i < c.length - 1; i++) { const x = BS.strategie.segnale('opportunista', BS.strategie.vista(A0, c, i), BS.strategie.parametri('opportunista')); if (x && x.regime === 'discesa' && x.strategia !== 'capitolazione') altre++; }
+    atteso(altre === 0, 'in discesa forte ha usato altre strategie');
+    return 'segnale solo sulla candela girata · metà importo · Opportunista in discesa = solo capitolazione';
+  }},
+  {nome: '🌊 Rimbalzo lungo: crypto molto scesa che smette di fare nuovi minimi → segnale in 3 parti con orizzonte; parti 2-3 a prezzo medio; fine orizzonte esce anche col trailing', async fn() {
+    const D = 864e5, c = []; let p = 100;
+    for (let i = 0; i < 300; i++) { const o = p; p *= i < 230 ? 1.001 : i < 290 ? 0.991 : 1.004; c.push({t: i * D, o, h: Math.max(o, p) * 1.01, l: Math.min(o, p) * 0.99, c: p, v: 100, ct: i * D + D - 1}); }
+    const A0 = BS.ind.analyze(c), A = BS.strategie.vista(A0, c, c.length - 1), s = BS.strategie.segnale('rimbalzoLungo', A, BS.strategie.parametri('rimbalzoLungo'));
+    atteso(s && Math.abs(s.dimensione - 1 / 3) < 1e-9 && s.maxCandele === 30, 'segnale lungo mancante: ' + JSON.stringify(s));
+    const U = BS.config.nuovoBot().uscite; atteso(BS.uscite.livelliIniziali(U, s, A.close, A.atr), 'livelli scartati');
+    // parte 2 allo stesso bot: prezzo medio
+    const {S, ctx} = BS.prove.ambiente(), b = BS.prove.bot(S, {strategia: 'rimbalzoLungo', tf: '1d'});
+    const pos = BS.ordini.apriPosizione(ctx, b, {sym: 'XUSDT', nome: 'X', tf: '1d', importo: 30, prezzoRif: 10, piano: {sig: s, atr: 1, lungoGiorni: 30}}, {prezzo: 10, qty: 3, costo: 30});
+    atteso(pos.parti === 1 && pos.maxCandele === 30 && pos.parte === 30, 'posizione lunga senza parti/orizzonte');
+    BS.ordini.apriPosizione(ctx, b, {sym: 'XUSDT', nome: 'X', tf: '1d', importo: 30, prezzoRif: 8, piano: {aggiungiA: pos.id, sig: {}, atr: 1}}, {prezzo: 8, qty: 3.75, costo: 30});
+    atteso(b.posizioni.length === 1 && pos.parti === 2 && Math.abs(pos.entry - 60 / 6.75) < 1e-9 && pos.costo === 60, 'parte 2 non unita: ' + JSON.stringify(pos));
+    const q = {candele: 30, maxCandele: 30, trailingAttivo: true}; atteso(BS.uscite.scaduta(q, U), 'a fine orizzonte doveva uscire anche col trailing');
+    atteso(!BS.uscite.scaduta({candele: 29, maxCandele: 30}, Object.assign({}, U, {scadenzaCandele: 0})), 'uscito prima della fine');
+    const e = BS.config.controllaBot(Object.assign(BS.config.nuovoBot({strategia: 'rimbalzoLungo'}), {tf: '1h'}));
+    atteso(e.some(x => /1d/.test(x)), 'Rimbalzo lungo accettato su 1h');
+    return 'segnale · 1/3 · orizzonte 30 · prezzo medio ' + pos.entry.toFixed(3) + ' · solo 1d';
+  }},
+  {nome: '🛡 Gestione smart: importo dal rischio, taglio con BTC in ribasso, freno del giorno, crypto simili, contatori', async fn() {
+    const H = 3600e3, D = 864e5, c = BS.prove.piatte(300, 100);
+    const {S, ctx} = BS.prove.ambiente({candele: {AUSDT: c}, prezzi: {AUSDT: 100}}), b = BS.prove.bot(S, {strategia: 'trend', tf: '1h'});
+    b.smart.attivo = true; b.soldi.budget = 1000; b.soldi.posMax = 3; b.uscite.stop.modo = 'strategia';
+    const d = {sym: 'AUSDT', nome: 'A', tf: '1h', sig: {livelli: {tipo: 'prezzo', stop: 95, obiettivo: 110}}, atr: 2, tCandela: 0, motivo: 'prova'};
+    await BS.motore.compra(ctx, b, d, 100);
+    atteso(b.posizioni.length === 1 && Math.abs(b.posizioni[0].costo - 200) < 0.01, 'rischio 1% con stop −5% doveva dare 200 $, ottenuto ' + (b.posizioni[0] || {}).costo);
+    atteso(b.sc && b.sc.comprati === 1, 'contatore comprati');
+    // ribasso: metà
+    const b2 = BS.prove.bot(S, {strategia: 'trend', tf: '1h'}); b2.smart.attivo = true; b2.soldi.budget = 1000; b2.soldi.posMax = 3; S.mercato.btcRibasso = true;
+    S.prezzi = {}; await BS.motore.compra(ctx, b2, Object.assign({}, d, {sym: 'BUSDT', nome: 'B'}), 100);
+    atteso(b2.posizioni.length === 1 && Math.abs(b2.posizioni[0].costo - 100) < 0.01 && b2.sc.ridotti === 1, 'con BTC in ribasso doveva comprare 100 $, ottenuto ' + (b2.posizioni[0] || {}).costo);
+    S.mercato.btcRibasso = false;
+    // freno del giorno
+    b.giorno = new Date(ctx.ora()).toLocaleDateString('it-IT'); b.pnlGiorno = -60;
+    atteso(/freno del giorno/.test(BS.motore.frenoGiorno(ctx, b)), 'freno del giorno non scattato a −6%');
+    b.smart.frenoGiornoPct = 0; atteso(!BS.motore.frenoGiorno(ctx, b), 'freno a 0 doveva essere spento');
+    // crypto simili: correlazione
+    const z = Array.from({length: 31}, (_, i) => ({t: i * D, c: 100 + Math.sin(i) * 5 + i})), w = z.map(k => ({t: k.t, c: k.c * 2})), x = z.map((k, i) => ({t: k.t, c: 100 + Math.cos(i * 2.3) * 5}));
+    atteso(BS.motore.correlazione(z, w) > 0.99 && Math.abs(BS.motore.correlazione(z, x)) < 0.8, 'correlazione sbagliata');
+    // impatto: liquidità bassa
+    const b3 = BS.prove.bot(S, {strategia: 'trend', tf: '1h'}); b3.smart.attivo = true; b3.soldi.budget = 1000; b3.soldi.posMax = 3;
+    await BS.motore.compra(ctx, b3, Object.assign({}, d, {sym: 'CUSDT', nome: 'C', liq: 5000}), 100);
+    atteso(b3.posizioni.length === 0 && b3.sc.saltati['liquidità'] === 1, 'con liquidità 5.000 $ doveva saltare');
+    return 'importo 200 $ · ribasso 100 $ · freno · correlazione · liquidità';
+  }},
+  {nome: '📋 Diagnosi per Claude: contiene operazioni con salita/discesa massima e riepilogo, mai chiavi o wallet', async fn() {
+    const {S, ctx} = BS.prove.ambiente(), b = BS.prove.bot(S, {strategia: 'trend', tf: '1h'});
+    S.impostazioni.reale = Object.assign({}, S.impostazioni.reale || {}, {jupKey: 'SEGRETO-JUP'}); S.walletCifrato = 'SEGRETO-W';
+    const pos = BS.ordini.apriPosizione(ctx, b, {sym: 'AUSDT', nome: 'A', tf: '1h', importo: 100, prezzoRif: 100, piano: {sig: {livelli: {tipo: 'prezzo', stop: 95, obiettivo: 110}}, atr: 2, ind: {rsi: 40}}}, {prezzo: 100, qty: 1, costo: 100});
+    BS.uscite.suPrezzo(pos, 104, b.uscite); BS.uscite.suPrezzo(pos, 98, b.uscite);
+    BS.ordini.chiudiPosizione(ctx, b, pos, {prezzo: 97, ricavo: 97}, 'stop', 98);
+    ctx.log(b, '⏭ A: segnale saltato, posizioni massime (3)', 'info');
+    const t = BS.diagnosi.crea(S, {ora: 1}), o = JSON.parse(t), op = o.operazioni[0];
+    atteso(!/SEGRETO/.test(t), 'la diagnosi contiene una chiave');
+    atteso(op && op.mfe === 4 && op.mae === -2 && op.m === 'stop' && op.i.rsi === 40 && op.so < 0, 'operazione senza dati di diagnosi: ' + JSON.stringify(op));
+    const r = Object.values(o.riepilogo)[0]; atteso(r && r.operazioni === 1 && r.salitoMedioPct === 4, 'riepilogo sbagliato');
+    atteso(o.bots[0].saltatiOggi && o.bots[0].saltatiOggi.c['posizioni massime'] === 1, 'segnali saltati non contati');
+    return 'salita +4% · discesa −2% · riepilogo · nessuna chiave';
   }}
 );
 })(globalThis.BS = globalThis.BS || {});
