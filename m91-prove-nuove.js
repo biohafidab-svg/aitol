@@ -263,9 +263,12 @@ P.push(
     const S = BS.stato.nuovoStato(0), c = BS.creaCtx({S, fonte: {ora: () => 0}});
     for (let k = 0; k < 3; k++) { c.erroreRete('X', 'rifiuto'); c.okRete('X'); }
     atteso(!c.erroriRete().includes('X') && !S.log.some(l => /📡/.test(l.testo)), 'pochi errori isolati: niente rosso e niente log');
-    for (let k = 0; k < 3; k++) { c.erroreRete('X', 'rifiuto'); c.okRete('X'); }
+    c.erroreRete('X', 'rifiuto'); c.erroreRete('X', 'rifiuto');
     atteso(c.erroriRete().includes('X') && S.log.filter(l => /📡/.test(l.testo)).length === 1, 'tanti errori in 5 minuti: rosso con UNA riga di log');
-    return '3 errori: silenzio · 6 errori: una riga sola';
+    c.okRete('X'); atteso(!c.erroriRete().includes('X'), 'appena una richiesta riesce deve tornare verde');
+    for (let k = 0; k < 4; k++) { c.erroreRete('X', 'rifiuto'); c.okRete('X'); }
+    atteso(S.log.filter(l => /📡/.test(l.testo)).length === 1, 'una fonte che va e viene non deve riempire il log');
+    return '3 errori: silenzio · 5 errori: una riga · verde subito · niente ripetizioni';
   }},
   {nome: 'Elenchi automatici: niente stablecoin', async fn() {
     const st = BS.universi.stabile, casi = [[{simbolo: 'CASH', prezzo: 1}, true], [{simbolo: 'JupUSD', prezzo: 1.0}, true], [{simbolo: 'XYZ', prezzo: 1.001, ch24: 0.1}, true], [{simbolo: 'JUP', prezzo: 0.45, ch24: -3}, false], [{simbolo: 'SOL', prezzo: 140, ch24: 1}, false]];
@@ -455,6 +458,46 @@ P.push(
     for (const p of [104, 108, 112]) { r2 = BS.uscite.suPrezzo(q, p, U2); if (r2) break; }
     atteso(r2 && r2.motivo === 'obiettivo', 'senza obiettivo libero doveva chiudere all\'obiettivo');
     return 'resta dentro fino a 122, esce col trailing · spento = chiude a 110';
+  }}
+,
+  {nome: 'Giro bloccato: interrompendo il giro tutte le richieste in sospeso si annullano subito (mai due giri insieme)', async fn() {
+    BS.u.giro.c = new AbortController();
+    const sig = BS.u.segnale(60000); let preso = null;
+    const p = new Promise((res, rej) => sig.addEventListener('abort', () => rej(sig.reason))).catch(e => { preso = e; });
+    BS.u.giro.c.abort(); await p;
+    atteso(preso && /giro interrotto/.test(preso.message), 'la richiesta non è stata annullata');
+    atteso(BS.u.segnale(60000).aborted, 'una richiesta nuova del giro interrotto deve annullarsi subito');
+    BS.u.giro.c = null; atteso(!BS.u.segnale(60000).aborted, 'fuori dal giro le richieste non devono annullarsi');
+    return 'annullate subito · fuori dal giro normali';
+  }},
+  {nome: 'Diagnosi: segnali scartati e limiti non eseguiti seguiti nel tempo; cronologia oraria; costi veri; qualità dati', async fn() {
+    const S = BS.stato.nuovoStato(0), b = BS.config.nuovoBot(); b.id = 1; S.bots.push(b); const H = 3600e3;
+    BS.diagnosi.ombra(S, {tipo: 'segnale', cat: 'posizioni massime', b: 1, sym: 'AUSDT', nome: 'A', tf: '1h', s: 'trend', t: 0, p: 100, stop: 95, ob: 110, atr: 2, costo: 0.4});
+    BS.diagnosi.ombra(S, {tipo: 'segnale', cat: 'posizioni massime', b: 1, sym: 'AUSDT', nome: 'A', tf: '1h', s: 'trend', t: 10e3, p: 100, stop: 95, ob: 110, atr: 2, costo: 0.4});
+    atteso(S.ombre.length === 1, 'stesso segnale nella stessa candela registrato due volte');
+    BS.diagnosi.seguiOmbre(S, {AUSDT: 102}, H); BS.diagnosi.seguiOmbre(S, {AUSDT: 94}, 2 * H);
+    const o = S.ombre[0]; atteso(o.esito && o.esito !== 'obiettivo' && o.pnlPct < 0, 'segnale scartato non chiuso allo stop: ' + JSON.stringify(o));
+    BS.diagnosi.ombra(S, {tipo: 'limite', cat: 'scaduti', b: 1, sym: 'BUSDT', nome: 'B', tf: '1h', t: 0, p: 105, livello: 100, stop: 95, ob: 110, atr: 2, costo: 0.4});
+    BS.diagnosi.seguiOmbre(S, {BUSDT: 104}, H); atteso(!S.ombre[1].esito && !S.ombre[1].attiva, 'limite mai toccato non deve partire');
+    BS.diagnosi.seguiOmbre(S, {BUSDT: 99.5}, 2 * H); atteso(S.ombre[1].attiva, 'limite toccato dopo l\'annullo non registrato');
+    BS.diagnosi.limite(S, 'creati'); BS.diagnosi.limite(S, 'scaduti');
+    BS.diagnosi.segnaGiro(S, {t: H, ms: 500, esito: 'ok'}); BS.diagnosi.segnaGiro(S, {t: H + 1, ms: 0, esito: 'saltato', dietro: true}); BS.diagnosi.errore(S, 'Binance · candele', H + 2);
+    BS.diagnosi.costo(S, {t: 1, nome: 'A', usd: 10, costoPct: 0.35, impatto: 0.02, feeBps: 10});
+    BS.diagnosi.qualita(S, 'JUP→JUPUSDT', {t: 1, diffPct: 0.4}); BS.diagnosi.qualita(S, 'JUP 1h', {t: 1, buchi: 2, ferma: false});
+    const d = JSON.parse(BS.diagnosi.crea(S, {ora: 1, apk: {versione: '2.3.99'}}));
+    atteso(d.versione === '2.3.99', 'versione dell\'APK non usata');
+    atteso(d.segnaliScartati.riepilogo['segnale · posizioni massime'].seguiti === 1, 'riepilogo segnali scartati');
+    atteso(d.ordiniLimite.conteggi.creati === 1 && d.ordiniLimite.conteggi.scaduti === 1, 'conteggi ordini limite');
+    const c = d.cronologia[d.cronologia.length - 1]; atteso(c.giri === 1 && c.saltati === 1 && c.dietro === 1 && c.err['Binance · candele'] === 1, 'cronologia oraria: ' + JSON.stringify(c));
+    atteso(d.costiVeri.costoIngressoMedioPct === 0.35 && d.qualitaDati.binanceVsJupiter['JUP→JUPUSDT'].maxPct === 0.4 && d.qualitaDati.candele['JUP 1h'].conBuchi === 1, 'costi o qualità dati');
+    return 'scartato seguito fino allo stop · limite toccato dopo · cronologia · costi · qualità';
+  }},
+  {nome: 'Segnale scartato dal motore: registrato con il motivo e seguito', async fn() {
+    const c = BS.prove.piatte(300, 100), {S, ctx} = BS.prove.ambiente({candele: {AUSDT: c}, prezzi: {AUSDT: 100}}), b = BS.prove.bot(S, {strategia: 'trend', tf: '1h'});
+    b.soldi.posMax = 1; b.posizioni.push({id: 99, sym: 'ZUSDT', nome: 'Z', qty: 1, costo: 10, entry: 10, stop: 9, obiettivo: 12, high: 10, t: 0, candele: 0, tf: '1h'});
+    await BS.motore.compra(ctx, b, {sym: 'AUSDT', nome: 'A', tf: '1h', sig: {livelli: {tipo: 'prezzo', stop: 95, obiettivo: 110}}, atr: 2, tCandela: 0, motivo: 'prova'}, 100);
+    const o = (S.ombre || [])[0]; atteso(o && o.cat === 'posizioni massime' && o.b === b.id, 'segnale scartato non registrato: ' + JSON.stringify(S.ombre));
+    return 'registrato: ' + o.cat;
   }}
 );
 })(globalThis.BS = globalThis.BS || {});

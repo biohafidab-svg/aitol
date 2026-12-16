@@ -28,11 +28,82 @@ function riepilogo(diario) {
       salitoMedioPct: media(g.mfe), scesoMedioPct: media(g.mae), slippageIngressoMedioPct: media(g.slip), uscite: g.motivi}; }
   return out;
 }
+// ---------- registrazioni per la diagnosi (tutte leggere, salvate nello stato) ----------
+const pad = n => String(n).padStart(2, '0');
+const oraK = t => { const d = new Date(t); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()); };
+// 3) cronologia ora per ora: giri, giri saltati (rete assente), interrotti, durata, app davanti/dietro, errori per fonte, richieste per sito
+function cron(S, t) {
+  const C = S.cronologia = S.cronologia || []; let c = C[C.length - 1];
+  if (!c || c.h !== oraK(t)) { c = {h: oraK(t), giri: 0, saltati: 0, interrotti: 0, msMax: 0, msTot: 0, dietro: 0, err: {}, rich: {}}; C.push(c); if (C.length > 72) C.splice(0, C.length - 72); }
+  return c;
+}
+function errore(S, chi, t) { const c = cron(S, t || Date.now()); c.err[chi] = (c.err[chi] || 0) + 1; }
+function segnaGiro(S, g) {
+  const c = cron(S, g.t); if (g.esito === 'saltato') c.saltati++; else if (g.esito === 'interrotto') c.interrotti++; else c.giri++;
+  c.msMax = Math.max(c.msMax, g.ms || 0); c.msTot += g.ms || 0; if (g.dietro) c.dietro++; if (g.rete) c.rete = g.rete;
+}
+function richiesta(host, ms, ok) {
+  const S = BS.app && BS.app.S; if (!S) return;
+  const c = cron(S, Date.now()), r = c.rich[host] = c.rich[host] || {n: 0, ko: 0, msTot: 0, msMax: 0};
+  r.n++; if (!ok) r.ko++; r.msTot += ms; r.msMax = Math.max(r.msMax, ms);
+}
+// misura ogni richiesta di rete dell'app (sito, durata, esito)
+if (typeof globalThis.fetch === 'function' && !globalThis.fetch.__aitol) {
+  const f0 = globalThis.fetch, w = function (...a) {
+    const t0 = Date.now(); let host = '?'; try { host = new URL(String(a[0] && a[0].url || a[0])).host; } catch (e) { /* niente */ }
+    return f0.apply(this, a).then(r => { richiesta(host, Date.now() - t0, r.ok); return r; }, e => { richiesta(host, Date.now() - t0, false); throw e; });
+  };
+  w.__aitol = true; globalThis.fetch = w;
+}
+// 1) e 4) SEGNALI SCARTATI e ORDINI LIMITE non eseguiti, seguiti nel tempo: cosa sarebbe successo con le stesse uscite del bot
+function ombra(S, o) {
+  const O = S.ombre = S.ombre || [];
+  if (O.filter(x => !x.esito).length >= 200) return;
+  const ms = BS.TF[o.tf] || 3600e3;
+  if (O.some(x => x.b === o.b && x.sym === o.sym && x.tf === o.tf && x.tipo === o.tipo && Math.floor(x.t0 / ms) === Math.floor(o.t / ms))) return;   // una per candela
+  O.push(Object.assign({}, o, {t0: o.t, attiva: o.tipo !== 'limite', maxDopo: o.p, minDopo: o.p, esito: null}));
+}
+function seguiOmbre(S, prezzi, now) {
+  const O = S.ombre || []; if (!O.length) return;
+  for (const o of O) {
+    if (o.esito) continue;
+    const px = prezzi[o.sym], ms = BS.TF[o.tf] || 3600e3; if (!(px > 0)) continue;
+    o.maxDopo = Math.max(o.maxDopo, px); o.minDopo = Math.min(o.minDopo, px);
+    const b = (S.bots || []).find(x => x.id === o.b), U = b ? b.uscite : BS.config.nuovoBot().uscite;
+    if (!o.attiva) {   // ordine limite annullato: avrebbe mai toccato il livello?
+      if (px <= o.livello) { o.attiva = true; o.t = now; o.pos = null; }
+      else if (now - o.t0 > 48 * ms) { o.esito = 'mai toccato'; o.tFine = now; continue; } else continue;
+    }
+    if (!o.pos) o.pos = {entry: o.livello || o.p, stop: o.stop, obiettivo: o.ob, high: o.livello || o.p, atr0: o.atr || null, costoPct: o.costo || 0.4, candele: 0, pareggioFatto: false, trailingAttivo: false};
+    const P = o.pos; P.candele = Math.floor((now - o.t) / ms);
+    let r = BS.uscite.suPrezzo(P, px, U);
+    if (!r && BS.uscite.scaduta(P, U)) r = {motivo: 'tempo massimo', px};
+    if (r) { o.esito = r.motivo; o.tFine = now; o.pnlPct = Math.round(((r.px / P.entry - 1) * 100 - P.costoPct) * 100) / 100; o.mfe = Math.round((P.high / P.entry - 1) * 1e4) / 100; o.mae = Math.round(((P.minP || P.entry) / P.entry - 1) * 1e4) / 100; delete o.pos; }
+  }
+  const chiuse = O.filter(x => x.esito); if (chiuse.length > 400) S.ombre = O.filter(x => !x.esito || chiuse.indexOf(x) >= chiuse.length - 400);
+}
+function riepilogoOmbre(O) {
+  const G = {};
+  (O || []).filter(o => o.esito).forEach(o => { const k = o.tipo + ' · ' + o.cat, g = G[k] = G[k] || {n: 0, avrebbeGuadagnato: 0, pct: [], maiToccato: 0};
+    if (o.esito === 'mai toccato') { g.maiToccato++; return; } g.n++; if (o.pnlPct > 0) g.avrebbeGuadagnato++; g.pct.push(o.pnlPct); });
+  const out = {}; for (const k in G) { const g = G[k]; out[k] = {seguiti: g.n, avrebberoGuadagnatoPct: g.n ? r2(g.avrebbeGuadagnato / g.n * 100) : null, mediaPct: media(g.pct), maiToccato: g.maiToccato || undefined}; }
+  return out;
+}
+function limite(S, evento) { const L = S.limStat = S.limStat || {creati: 0, eseguiti: 0, scaduti: 0, sottoStop: 0, scappati: 0}; L[evento] = (L[evento] || 0) + 1; }
+// 2) costi veri: preventivo Jupiter (senza comprare) a ogni acquisto simulato
+function costo(S, c) { const L = S.costiVeri = S.costiVeri || []; L.push(c); if (L.length > 200) L.splice(0, L.length - 200); }
+// 5) qualità dei dati: differenza di prezzo Binance/Jupiter per i token collegati, candele mancanti o ferme
+function qualita(S, chiave, q) {
+  const Q = S.qualita = S.qualita || {diff: {}, candele: {}}, now = q.t;
+  if (q.diffPct != null) { const d = Q.diff[chiave] = Q.diff[chiave] || {n: 0, somma: 0, max: 0}; d.n++; d.somma += Math.abs(q.diffPct); d.max = Math.max(d.max, Math.abs(q.diffPct)); d.ultima = r2(q.diffPct); }
+  if (q.buchi != null) { const c = Q.candele[chiave] = Q.candele[chiave] || {controlli: 0, conBuchi: 0, ferme: 0}; c.controlli++; if (q.buchi) c.conBuchi++; if (q.ferma) c.ferme++; c.t = now; }
+}
+
 function crea(S, extra) {
   extra = extra || {};
   const D = S.diario || [];
   const o = {
-    app: 'AITOL · diagnosi per Claude', versione: BS.VERSIONE, creato: new Date(extra.ora || Date.now()).toISOString(), apk: extra.apk || null,
+    app: 'AITOL · diagnosi per Claude', versione: extra.apk && extra.apk.versione || BS.VERSIONE, creato: new Date(extra.ora || Date.now()).toISOString(), apk: extra.apk || null,
     leggimi: 'pnlPct/mfe/mae in % dall\'ingresso (mfe = fin dove è salito, mae = fin dove è sceso); i = mercato all\'ingresso (rsi, vol = volume × media, distE20 = distanza dalla media 20 in ATR, atrPct, adx, regime, score, slipPct); so = slippage di uscita %; c = candele; dur = ms.',
     mercato: S.mercato || {}, rete: extra.rete || null, sottofondo: extra.sottofondo || null,
     impostazioni: S.impostazioni,
@@ -44,9 +115,20 @@ function crea(S, extra) {
     operazioni: D.slice(-300).map(d => Object.assign({}, d, {nome: BS.u.nome(d.sym)})),
     lab: S.lab ? {t: S.lab.t, migliore: S.lab.migliore || null, senzaStoria: S.lab.senzaStoria || null, opMedie: S.lab.opMedie || null,
       righe: (S.lab.righe || []).slice().sort((a, b) => (b.t || -99) - (a.t || -99)).slice(0, 30)} : null,
+    cronologia: (S.cronologia || []).slice(-48).map(c => Object.assign({}, c, {msMedio: (c.giri + c.interrotti) ? Math.round(c.msTot / (c.giri + c.interrotti)) : null,
+      rich: Object.fromEntries(Object.entries(c.rich || {}).map(([h, r]) => [h, {n: r.n, falliti: r.ko, msMedio: Math.round(r.msTot / r.n), msMax: r.msMax}]))})),
+    segnaliScartati: {riepilogo: riepilogoOmbre((S.ombre || []).filter(o => o.tipo === 'segnale')), aperti: (S.ombre || []).filter(o => !o.esito && o.tipo === 'segnale').length,
+      ultimi: (S.ombre || []).filter(o => o.esito && o.tipo === 'segnale').slice(-80).map(({pos, ...o}) => o)},
+    ordiniLimite: {conteggi: S.limStat || null, nonEseguitiSeguiti: riepilogoOmbre((S.ombre || []).filter(o => o.tipo === 'limite')),
+      ultimi: (S.ombre || []).filter(o => o.tipo === 'limite').slice(-40).map(({pos, ...o}) => o)},
+    costiVeri: (() => { const L = S.costiVeri || [], ok = L.filter(c => c.costoPct != null);
+      return {preventivi: L.length, falliti: L.length - ok.length, costoIngressoMedioPct: media(ok.map(c => c.costoPct)), impattoMedioPct: media(ok.map(c => c.impatto)),
+        simulatoPerLatoPct: S.impostazioni && S.impostazioni.costi ? r2(S.impostazioni.costi.feePct + S.impostazioni.costi.slipPct) : null, ultimi: L.slice(-40)}; })(),
+    qualitaDati: S.qualita ? {binanceVsJupiter: Object.fromEntries(Object.entries(S.qualita.diff).map(([k, d]) => [k, {controlli: d.n, mediaPct: r2(d.somma / d.n), maxPct: r2(d.max), ultimaPct: d.ultima}])),
+      candele: S.qualita.candele} : null,
     log: (S.log || []).slice(-250).map(l => [new Date(l.t).toISOString().slice(5, 19), l.bot, l.tipo, l.testo])
   };
   return JSON.stringify(pulito(o));
 }
-BS.diagnosi = {crea, riepilogo, pulito};
+BS.diagnosi = {crea, riepilogo, pulito, errore, segnaGiro, richiesta, ombra, seguiOmbre, riepilogoOmbre, limite, costo, qualita};
 })(globalThis.BS = globalThis.BS || {});

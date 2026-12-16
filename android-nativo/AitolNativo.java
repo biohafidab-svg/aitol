@@ -78,6 +78,23 @@ public class AitolNativo extends Plugin {
         SharedPreferences sv = ctx().getSharedPreferences("aitol_servizio", Context.MODE_PRIVATE);
         r.put("battiti", sv.getLong("n", 0)); r.put("ultimoBattito", sv.getLong("t", 0)); r.put("avvioServizio", sv.getLong("avvio", 0)); r.put("avviiServizio", sv.getLong("avvii", 0));
         r.put("produttore", Build.MANUFACTURER);
+        // stato della rete e del risparmio energetico visto da Android (per capire perché la rete non risponde in sottofondo)
+        try {
+            JSObject rete = new JSObject();
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) ctx().getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                android.net.Network n = cm.getActiveNetwork();
+                android.net.NetworkCapabilities nc = n != null ? cm.getNetworkCapabilities(n) : null;
+                rete.put("connessa", nc != null);
+                rete.put("internet", nc != null && nc.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET));
+                rete.put("validata", nc != null && nc.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED));
+                rete.put("tipo", nc == null ? "nessuna" : nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ? "wifi" : nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) ? "dati mobili" : "altro");
+                int rb = cm.getRestrictBackgroundStatus();
+                rete.put("risparmioDati", rb == android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED ? "acceso" : rb == android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_WHITELISTED ? "acceso ma AITOL esclusa" : "spento");
+            }
+            if (pm != null) { rete.put("sonnoProfondo", pm.isDeviceIdleMode()); rete.put("risparmioEnergia", pm.isPowerSaveMode()); rete.put("schermoAcceso", pm.isInteractive()); }
+            r.put("rete", rete);
+        } catch (Exception ignored) { }
         try {
             android.content.pm.PackageInfo pi = ctx().getPackageManager().getPackageInfo(ctx().getPackageName(), 0);
             r.put("versione", pi.versionName);

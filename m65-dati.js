@@ -77,7 +77,9 @@ function creaFonteBinance({fetchFn = (typeof fetch !== 'undefined' ? fetch.bind(
     }
     return tutte.slice(-n);
   }
-  return {ora, sincOra, candele, storia, prezzi, btc24h, elencoSimboli, offset: () => offset};
+  // prova veloce della rete (6 s): risponde Binance?
+  async function ping() { const r = await fetchFn(BASI[base] + '/api/v3/ping', {signal: BS.u.segnale(6000), cache: 'no-store'}); if (!r.ok) throw new Error('HTTP ' + r.status); return true; }
+  return {ora, sincOra, candele, storia, prezzi, btc24h, elencoSimboli, ping, offset: () => offset};
 }
 BS.dati = {creaFonteBinance};
 })(globalThis.BS = globalThis.BS || {});

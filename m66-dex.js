@@ -86,6 +86,8 @@ const binanceDi = mint => { const m = (BS.dex.MAPPA || {})[mint]; return m && m.
 function creaFonte({binance, gecko, jup}) {
   return {
     ora: binance.ora, sincOra: binance.sincOra, offset: binance.offset, btc24h: binance.btc24h, elencoSimboli: binance.elencoSimboli,
+    // la rete c'è se risponde Binance oppure Jupiter
+    async ping() { return Promise.any([binance.ping(), jup.prezzi([BS.reale.SOL || 'So11111111111111111111111111111111111111112'])]).then(() => true); },
     // token Solana con coppia Binance → candele Binance; gli altri (nuove nate) → GeckoTerminal
     async candele(sym, tf, n) { if (!String(sym).startsWith('sol:')) return binance.candele(sym, tf, n); const b = binanceDi(sym.slice(4)); return b ? binance.candele(b, tf, n) : gecko.candele(sym.slice(4), tf, n); },
     async storia(sym, tf, n) { if (!String(sym).startsWith('sol:')) return binance.storia(sym, tf, n); const b = binanceDi(sym.slice(4)); return b ? binance.storia(b, tf, n) : gecko.storia(sym.slice(4), tf, Math.min(n, 3000)); },

@@ -37,6 +37,10 @@ let occupato = false, ultimoGiroT = 0, giroInizio = 0;
 const notificati = {};
 function collega() {
   A.ctx = BS.creaCtx({S: A.S, fonte, storage, esecutori: A.esecutori}); A.collegaReale(); BS.iniettate.carica(A.S);
+  // diagnosi 2: preventivo Jupiter (senza comprare) per misurare il costo vero degli acquisti simulati
+  A.ctx.preventivo = async (mint, dec, usd) => { if (!(usd >= 1)) return null;
+    const q = await jup.ordine({inMint: BS.reale.USDC, outMint: mint, amountRaw: Math.round(usd * 1e6)}); if (!q.ok) return {errore: q.errore};
+    const qty = Number(q.outRaw) / Math.pow(10, dec || 0); return qty > 0 ? {eff: usd / qty, impatto: q.impattoPct, feeBps: q.feeBps} : null; };
   BS.strategie.mod = A.S.impostazioni.paramStrategie; BS.strategie.impostaSpente(A.S.impostazioni.strategieSpente);
   // notifiche del telefono (solo APK): stesse righe del log, filtrate; la stessa riga al massimo una volta ogni 30 minuti
   const log0 = A.ctx.log;
@@ -69,7 +73,7 @@ A.servizio = async () => {
 };
 A.giroDaServizio = () => {
   try { localStorage.setItem('aitol_giroServ', String(Date.now())); } catch (e) {}
-  if (occupato && Date.now() - giroInizio > 180e3) { occupato = false; A.ctx.log(null, '⚠️ un giro era bloccato da oltre 3 minuti (rete che non risponde): riparto', 'avviso'); }
+  controllaBloccato();
   if (Date.now() - ultimoGiroT >= A.S.impostazioni.cicloSec * 1000 - 3000) A.giroOra();
 };
 // al rientro: confronto tra i battiti del servizio Android e i giri fatti dalla pagina, per capire DOVE si ferma il sottofondo
@@ -112,16 +116,41 @@ async function sbloccoKeystore() {
   } catch (e) { A.ctx.log(null, '🔐 sblocco automatico non riuscito: ' + e.message + ' · sblocca con la password', 'avviso'); }
 }
 A.salva = () => A.ctx.salva();
+// MAI DUE GIRI INSIEME: un giro bloccato oltre 3 minuti viene INTERROTTO (tutte le sue richieste in sospeso si annullano subito)
+// e il successivo parte solo quando quello vecchio è davvero finito. Se dopo altri 3 minuti non è ancora finito, sblocco comunque.
+let interrotto = false;
+function controllaBloccato() {
+  if (!occupato) return; const d = Date.now() - giroInizio;
+  if (d > 180e3 && !interrotto && BS.u.giro.c) { interrotto = true; BS.u.giro.c.abort(); A.ctx.log(null, '⚠️ giro bloccato da oltre 3 minuti (rete che non risponde): lo interrompo', 'avviso'); }
+  else if (d > 360e3) { occupato = false; A.ctx.log(null, '⚠️ il giro interrotto non si è chiuso: lo abbandono', 'avviso'); }
+}
+setInterval(controllaBloccato, 30e3);
+// prova veloce della rete a inizio giro: se non risponde né Binance né Jupiter, salto il giro con UNA sola riga (niente fonti rosse)
+let reteGiu = 0;
+async function reteOk() {
+  try { await fonte.ping(); if (reteGiu) { A.ctx.log(null, '📶 rete di nuovo disponibile dopo ' + Math.max(1, Math.round((Date.now() - reteGiu) / 60e3)) + ' min', 'info'); reteGiu = 0; } return true; }
+  catch (e) {
+    if (!reteGiu) { reteGiu = Date.now(); let st = ''; try { const r = BS.nativo.presente() ? (await BS.nativo.info()).rete : null; if (r) st = ' · telefono: ' + (r.connessa ? 'connesso (' + r.tipo + ')' + (r.validata ? '' : ', internet NON verificato') : 'NESSUNA rete') + (r.risparmioDati === 'acceso' ? ', risparmio dati acceso' : '') + (r.sonnoProfondo ? ', sonno profondo' : '') + (r.risparmioEnergia ? ', risparmio energia' : '') + (r.schermoAcceso === false ? ', schermo spento' : ''); } catch (e2) {}
+      A.ctx.log(null, '📵 rete non disponibile (né Binance né Jupiter rispondono): salto i giri finché non torna' + st, 'avviso'); }
+    return false;
+  }
+}
 A.giroOra = async function () {
-  if (occupato) return; occupato = true; giroInizio = Date.now();
+  controllaBloccato();
+  if (occupato) return; occupato = true; giroInizio = Date.now(); interrotto = false; BS.u.giro.c = new AbortController();
+  let esito = 'ok', rete = null;
   try {
+    if (!(await reteOk())) { esito = 'saltato'; try { if (BS.nativo.presente()) rete = (await BS.nativo.info()).rete || null; } catch (e) {} return; }
     await fonte.sincOra().catch(e => A.ctx.erroreRete('ora del server', e));
     await BS.motore.giro(A.ctx);
     BS.lab.automatico(A.ctx);
     await BS.universi.aggiorna(A.ctx, A.deps).catch(e => A.ctx.erroreRete('universi', e));
   }
   catch (e) { A.ctx.log(null, '❌ errore: ' + (e && e.message || e), 'avviso'); }
-  finally { try { localStorage.setItem('aitol_giriFatti', String(+(localStorage.getItem('aitol_giriFatti') || 0) + 1)); localStorage.setItem('aitol_giroDurata', String(Date.now() - giroInizio)); } catch (e) {}
+  finally { if (interrotto) esito = 'interrotto'; BS.u.giro.c = null;
+    try { BS.diagnosi.segnaGiro(A.S, {t: Date.now(), ms: Date.now() - giroInizio, esito, dietro: document.visibilityState !== 'visible', rete}); } catch (e) {}
+    if (esito === 'saltato') { occupato = false; ultimoGiroT = Date.now(); UI.aggiorna(); return; }
+    try { localStorage.setItem('aitol_giriFatti', String(+(localStorage.getItem('aitol_giriFatti') || 0) + 1)); localStorage.setItem('aitol_giroDurata', String(Date.now() - giroInizio)); } catch (e) {}
     occupato = false; ultimoGiroT = Date.now(); statoServizio(); UI.aggiorna(); if (UI.radarCampiona) UI.radarCampiona().then(() => {}, () => {}); }
 };
 A.riavviaTimer = () => { clearInterval(A.timer); A.timer = setInterval(A.giroOra, A.S.impostazioni.cicloSec * 1000); };

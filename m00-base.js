@@ -41,7 +41,11 @@ const DORMIENTI = new Set();
 u.dorme = ms => new Promise(r => { const d = {fine: Date.now() + ms, r}; DORMIENTI.add(d); d.id = setTimeout(() => { DORMIENTI.delete(d); r(); }, ms); });
 u.sveglia = () => { const t = Date.now(); DORMIENTI.forEach(d => { if (d.fine <= t) { DORMIENTI.delete(d); clearTimeout(d.id); d.r(); } }); };
 // tempo massimo per una richiesta di rete, che funziona anche in sottofondo (AbortSignal.timeout usa i timer rallentati)
-u.segnale = ms => { const c = new AbortController(); u.dorme(ms).then(() => c.abort(new Error('nessuna risposta in ' + Math.round(ms / 1000) + ' s'))); return c.signal; };
+// e che si interrompe subito se il giro in corso viene fermato perché bloccato (u.giro.c = controllo del giro attuale)
+u.giro = {c: null};
+u.segnale = ms => { const c = new AbortController(); u.dorme(ms).then(() => c.abort(new Error('nessuna risposta in ' + Math.round(ms / 1000) + ' s')));
+  const g = u.giro.c; if (g) { if (g.signal.aborted) c.abort(new Error('giro interrotto')); else g.signal.addEventListener('abort', () => c.abort(new Error('giro interrotto')), {once: true}); }
+  return c.signal; };
 // generatore casuale ripetibile (per le prove)
 u.rng = seed => { let s = seed % 2147483647 || 1; return () => (s = (s * 16807) % 2147483647) / 2147483647; };
 })(globalThis.BS = globalThis.BS || {});
