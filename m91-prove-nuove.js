@@ -754,10 +754,26 @@ P.push(
     const H = 3600e3, c = BS.prove.serie(200, 2);
     const {S, ctx, F} = BS.prove.ambiente({candele: {XMRUSDT: c}, prezzi: {}, t: (200 + 40 * 24) * H});
     const a = BS.prove.bot(S, {lista: ['XMRUSDT']}), b2 = BS.prove.bot(S, {lista: ['XMRUSDT']});
-    let n = 0; const c0 = ctx.fonte.candele; ctx.fonte.candele = async (...x) => { n++; return c0(...x); };
+    let n = 0; const c0 = ctx.fonte.candele; ctx.fonte.candele = async (...x) => { if (x[0] === 'XMRUSDT') n++; return c0(...x); };
     await BS.motore.giro(ctx); await BS.motore.giro(ctx);
     atteso(S.fermeLunghe && S.fermeLunghe.XMRUSDT > F.t && n === 1 && S.log.filter(l => /30 giorni/.test(l.testo)).length === 1, 'pausa lunga non applicata: richieste ' + n);
     return 'una richiesta, una riga, 30 giorni';
+  }}
+,
+  {nome: '🐻 BTC in ribasso: regola ⚡ rapida (3 chiusure sopra la media 50) e 🐢 lenta (media 200), scelta per bot', async fn() {
+    const D = 86400e3, mk = (giorniSopra) => { const c = []; for (let k = 0; k < 260; k++) { const px = k < 260 - giorniSopra ? 100000 - k * 200 : 62000; c.push({t: k * D, o: px, h: px, l: px, c: px, v: 1, ct: k * D + D - 1}); } return c; };
+    const prova = async n => {
+      const {S, ctx} = BS.prove.ambiente({candele: {BTCUSDT: mk(n)}, t: 260 * D + 5000});
+      const a = BS.prove.bot(S), b = BS.prove.bot(S); b.regimeBtc = 'lento';
+      await BS.motore.regimeBtc(ctx); return {S, a, b};
+    };
+    let {S, a, b} = await prova(3);
+    atteso(S.mercato.btcRibassoLento === true && S.mercato.btcRibassoRapido === false, '3 chiusure sopra la 50: lenta ribasso, rapida no: ' + JSON.stringify(S.mercato));
+    atteso(BS.motore.ribassoDi(a, S) === false && BS.motore.ribassoDi(b, S) === true, 'ogni bot deve usare la sua regola');
+    atteso(S.log.some(l => /ribasso lento/.test(l.testo)) && !S.log.some(l => /⚡ ribasso rapido:/.test(l.testo)), 'righe del log sbagliate');
+    ({S} = await prova(2));
+    atteso(S.mercato.btcRibassoRapido === true, 'con solo 2 chiusure sopra la 50 il ribasso rapido deve restare');
+    return 'rapida: finita dopo 3 chiusure · lenta: ancora ribasso · ogni bot la sua';
   }}
 );
 })(globalThis.BS = globalThis.BS || {});

@@ -25,6 +25,7 @@ function completa(S) {
   const PUMP_ERR = 'sol:pumpCmXqMfrsAkQ5r49WJJnRayYRqmXz6ae8H7H9Dfn';   // indirizzo di PUMP scritto male nella 2.3.22
   (S.bots || []).forEach(b => { if (b.universo) b.universo.lista = b.universo.lista.filter(x => x.sym !== PUMP_ERR); });
   if (S.binanceDi) delete S.binanceDi[PUMP_ERR.slice(4)];
+  (S.bots || []).forEach(b => { if (b.regimeBtc !== 'lento' && b.regimeBtc !== 'rapido') b.regimeBtc = 'rapido'; });
   if (!S.grassVia) { S.grassVia = true;   // GRASS non è su Binance: i bot la saltavano a ogni giro
     (S.bots || []).forEach(b => { if (b.universo && b.universo.tipo === 'eco') b.universo.lista = b.universo.lista.filter(x => x.sym !== 'sol:Grass7B4RdKfBCjTKgSqnXkqjwiGvQyFbuSCUJr3XXjs'); }); }
   if ((S.ecoV || 0) < 2) { S.ecoV = 2;   // nuovi token Solana dell'ecosistema: aggiunti UNA volta (se poi li togli, restano tolti)

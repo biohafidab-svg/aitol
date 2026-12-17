@@ -88,10 +88,13 @@ function impostazioniBot(b) {
     UI.campo('freno: perdita max $', B('soldi.frenoUsd'), S.frenoUsd, {tipo: 'num', aiuto: 'Se la perdita totale (chiusa + ancora aperta) arriva qui, il bot non compra più. Le uscite continuano sempre.'}) + '</div>' +
     UI.ck('al freno vendi tutto', B('soldi.vendiAlFreno'), S.vendiAlFreno, 'Se acceso, quando scatta il freno vende anche le posizioni aperte.');
   const Sm = b.smart || {};
-  const smart = () => UI.ck('gestione smart', B('smart.attivo'), !!Sm.attivo, 'Un interruttore per più regole di protezione. Ogni valore a 0 spegne solo quella regola. Nei dettagli del bot vedi ogni giorno quanti acquisti ha fatto, ridotto o saltato: se blocca troppo, spegnila.') +
+  const RB = BS.app.S.mercato || {}, rbTxt = v => v === undefined ? '' : v ? ' 🐻' : ' 🐂';
+  const smart = () => UI.et('BTC IN RIBASSO', '⚡ Rapida: il ribasso finisce dopo 3 chiusure di BTC sopra la media dei 50 giorni (reagisce prima ai rialzi, ma nei mercati a scatti cambia più spesso). 🐢 Lenta: finisce solo quando BTC non è più sotto la media dei 200 giorni in discesa. Vale per la gestione smart, i profili, il Camaleonte e il Rimbalzo lungo. 🐻 = ora in ribasso, 🐂 = no.') +
+    UI.seg(B('regimeBtc'), b.regimeBtc || 'rapido', [['rapido', '⚡ rapida' + rbTxt(RB.btcRibassoRapido)], ['lento', '🐢 lenta' + rbTxt(RB.btcRibassoLento)]]) +
+    UI.ck('gestione smart', B('smart.attivo'), !!Sm.attivo, 'Un interruttore per più regole di protezione. Ogni valore a 0 spegne solo quella regola. Nei dettagli del bot vedi ogni giorno quanti acquisti ha fatto, ridotto o saltato: se blocca troppo, spegnila.') +
     (Sm.attivo ? '<div class="bs-f">' +
       UI.campo('rischio per operazione %', B('smart.rischioPct'), Sm.rischioPct, {tipo: 'num', aiuto: 'L\'importo si calcola dallo stop: se lo stop scatta perdi circa questa percentuale del budget. Stop vicino = importo più grande, stop lontano = più piccolo. Mai oltre budget ÷ posizioni max. 0 = importo normale del bot.'}) +
-      UI.campo('taglio con BTC in ribasso %', B('smart.mercatoPct'), Sm.mercatoPct, {tipo: 'num', aiuto: 'Se BTC è sotto la media di 200 giorni e la media scende, compra meno di questa percentuale (50 = metà). Non blocca: riduce. 100 = non compra. 0 = spenta.'}) +
+      UI.campo('taglio con BTC in ribasso %', B('smart.mercatoPct'), Sm.mercatoPct, {tipo: 'num', aiuto: 'Con BTC in ribasso (regola scelta sopra: rapida o lenta) compra meno di questa percentuale (50 = metà). Non blocca: riduce. 100 = non compra. 0 = spenta.'}) +
       UI.campo('posizioni simili max', B('smart.gruppoMax'), Sm.gruppoMax, {tipo: 'int', aiuto: 'Crypto diverse che negli ultimi 30 giorni si sono mosse quasi uguali (correlazione ≥ 0,8) contano come la stessa scommessa: oltre questo numero salta la nuova. 0 = spenta.'}) +
       UI.campo('freno del giorno %', B('smart.frenoGiornoPct'), Sm.frenoGiornoPct, {tipo: 'num', aiuto: 'Se la perdita di oggi (chiusa + ancora aperta) supera questa percentuale del budget, niente nuovi acquisti fino a domani. Le uscite continuano. 0 = spento.'}) +
       UI.campo('impatto massimo sul prezzo %', B('smart.impattoPct'), Sm.impattoPct, {tipo: 'num', aiuto: 'Per le crypto solo-Solana: se il tuo ordine sposterebbe il prezzo più di così (liquidità bassa), non compra. 0 = spento.'}) + '</div>' : '');
@@ -121,7 +124,7 @@ function rigaSmart(b) {
   const g = new Date(BS.app.ctx.ora()).toLocaleDateString('it-IT'), c = b.sc && b.sc.g === g ? b.sc : {comprati: 0, ridotti: 0, saltati: {}};
   const sal = Object.entries(c.saltati), n = sal.reduce((s, [, v]) => s + v, 0);
   return '<div style="font-size:11.5px;margin-top:3px">🛡 smart · oggi: comprati ' + c.comprati + ' · ridotti ' + c.ridotti + ' · saltati ' + n + (n ? ' (' + h(sal.map(([k, v]) => k + ' ' + v).join(', ')) + ')' : '') +
-    (BS.app.S.mercato && BS.app.S.mercato.btcRibasso ? ' · <span class="dn">BTC in ribasso</span>' : '') + '</div>';
+    (BS.motore.ribassoDi(b, BS.app.S) ? ' · <span class="dn">BTC in ribasso (' + (b.regimeBtc === 'lento' ? '🐢' : '⚡') + ')</span>' : '') + '</div>';
 }
 // ---------- dettagli come aioiii Lite: Salute · Curva P/L · riquadri · posizioni aperte · ricomincia/elimina · ultime operazioni ----------
 const tile = (ic, et, v) => '<div class="bs-tile"><i>' + ic + ' ' + h(et) + '</i><b>' + v + '</b></div>';

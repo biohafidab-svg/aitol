@@ -88,19 +88,31 @@ async function simili(ctx, bot, sym) {
 }
 // mercato: BTC sotto la media 200 giorni E media in discesa = ribasso (calcolato ogni 6 ore)
 async function regimeBtc(ctx) {
+  // due regole, calcolate una volta per tutti i bot (ogni bot sceglie la sua):
+  // 🐢 lenta: BTC sotto la media 200 giorni e la media scende · ⚡ rapida: come la lenta, ma finisce dopo 3 chiusure sopra la media 50 giorni
   const S = ctx.S, now = ctx.ora(); S.mercato = S.mercato || {};
   if (S.mercato.btcRegT && now - S.mercato.btcRegT < 6 * 3600e3) return;
   try {
     const c = await ctx.fonte.candele('BTCUSDT', '1d', 260); S.mercato.btcRegT = now;
     if (!c || c.length < 220) return;
-    const e = BS.ind.ema(c.map(k => k.c), 200), i = c.length - 1, giu = c[i].c < e[i] && e[i] < e[i - 10];
-    if (giu !== !!S.mercato.btcRibasso) ctx.log(null, giu ? '🐻 mercato in ribasso (BTC sotto la media 200 giorni e in discesa): i bot smart e il Rimbalzo lungo comprano meno' : '🐂 BTC non più in ribasso: importi normali', giu ? 'avviso' : 'info');
-    S.mercato.btcRibasso = giu;
+    const cl = c.map(k => k.c), e = BS.ind.ema(cl, 200), e50 = BS.ind.ema(cl, 50), i = c.length - 1;
+    const lento = cl[i] < e[i] && e[i] < e[i - 10], sopra50 = [i, i - 1, i - 2].every(j => cl[j] > e50[j]), rapido = lento && !sopra50;
+    const M = S.mercato, prima = {lento: M.btcRibassoLento, rapido: M.btcRibassoRapido};
+    if (prima.lento === undefined && M.btcRibasso !== undefined) prima.lento = prima.rapido = !!M.btcRibasso;   // stato salvato dalle versioni precedenti
+    if (lento !== !!prima.lento) ctx.log(null, lento ? '🐻 🐢 ribasso lento: BTC sotto la media 200 giorni e in discesa · i bot con la regola lenta comprano meno' : '🐂 🐢 ribasso lento finito: BTC non più sotto la media 200 giorni in discesa', lento ? 'avviso' : 'info');
+    if (rapido !== !!prima.rapido) ctx.log(null, rapido ? '🐻 ⚡ ribasso rapido: BTC in ribasso e sotto la media 50 giorni · i bot con la regola rapida comprano meno' : '🐂 ⚡ ribasso rapido finito: BTC sopra la media 50 giorni da 3 giorni (' + u.prezzo(cl[i]) + ' contro ' + u.prezzo(e50[i]) + ')', rapido ? 'avviso' : 'info');
+    M.btcRibassoLento = lento; M.btcRibassoRapido = rapido; M.btcRibasso = rapido;
   } catch (e) { ctx.erroreRete && ctx.erroreRete('Binance · candele', e); }
+}
+// la regola scelta dal bot (⚡ rapida di default)
+function ribassoDi(bot, S) {
+  const M = S.mercato || {};
+  if (M.btcRibassoLento === undefined) return !!M.btcRibasso;
+  return bot && bot.regimeBtc === 'lento' ? !!M.btcRibassoLento : !!M.btcRibassoRapido;
 }
 
 // 🦎 Camaleonte: situazione della crypto → animale (calcolata solo per i bot Camaleonte)
-const camDi = (bot, A, S) => bot.profilo && bot.profilo.tipo === 'camaleonte' ? BS.profili.regime(A, !!(S.mercato && S.mercato.btcRibasso)) : undefined;
+const camDi = (bot, A, S) => bot.profilo && bot.profilo.tipo === 'camaleonte' ? BS.profili.regime(A, ribassoDi(bot, S)) : undefined;
 // mercato al momento del segnale (per la diagnosi)
 const indDi = (A, sig) => { const i = A.i, r2 = x => Math.round(x * 100) / 100;
   return {rsi: Math.round(A.r[i]), vol: r2(A.volRatio), distE20: r2((A.close - A.e20[i]) / A.atr), atrPct: r2(A.atr / A.close * 100), adx: sig && sig.adx != null ? sig.adx : null}; };
@@ -128,7 +140,7 @@ async function giro(ctx) {
     try { const v = await ctx.fonte.btc24h(); S.mercato.btc24h = v; S.mercato.btcT = now; ctx.okRete && ctx.okRete('Binance · BTC 24h'); if (u.num(v) && v <= -I.pausaBtc.sogliaPct) pausa = '₿ pausa: BTC ' + u.pct(v) + ' in 24h (soglia −' + I.pausaBtc.sogliaPct + '%)'; }
     catch (e) { ctx.erroreRete && ctx.erroreRete('Binance · BTC 24h', e); }
   }
-  if (S.bots.some(b => b.acceso && ((smartDi(b) && smartDi(b).mercatoPct > 0) || lungoDi(b)))) await regimeBtc(ctx);
+  if (S.bots.some(b => b.acceso)) await regimeBtc(ctx);   // una volta ogni 6 ore: serve a smart, profili, Camaleonte e Rimbalzo lungo
   if (pausa !== (S.mercato.pausa || '')) { ctx.log(null, pausa ? '⏸ ' + pausa + ' · niente nuovi acquisti, le uscite continuano' : '▶️ pausa BTC finita: acquisti di nuovo consentiti', pausa ? 'avviso' : 'info'); S.mercato.pausa = pausa; }
   if (BS.diagnosi) coll.forEach(([s, b]) => { if (prezzi[s] > 0 && prezzi[b] > 0) BS.diagnosi.qualita(S, u.nome(s) + '→' + b, {t: now, diffPct: (prezzi[b] / prezzi[s] - 1) * 100}); });
   // GIRO A PEZZI: prima (sempre, per tutti i bot) posizioni, stop e ordini limite; poi la ricerca di nuovi segnali con un tempo massimo:
@@ -352,7 +364,7 @@ async function compraVero(ctx, bot, d, p) {
   const imp0 = imp, rid = [];   // per spiegare un importo diventato troppo piccolo
   if (imp != null && sm && sm.rischioPct > 0) rid.push('rischio ' + String(sm.rischioPct).replace('.', ',') + '%');
   if (imp != null && d.sig && d.sig.dimensione > 0 && d.sig.dimensione < 1) { imp = u.r6(imp * d.sig.dimensione); rid.push(d.sig.dimensione === 0.5 ? 'metà (capitolazione)' : '1 parte su 3'); }   // capitolazione: metà · rimbalzo lungo: 1 parte su 3
-  const taglio = S.mercato && S.mercato.btcRibasso ? (sm ? sm.mercatoPct : lungo ? 50 : 0) : 0;
+  const taglio = ribassoDi(bot, S) ? (sm ? sm.mercatoPct : lungo ? 50 : 0) : 0;
   if (imp != null && taglio > 0) {
     if (taglio >= 100) { contaSmart(ctx, bot, 'saltato', 'mercato in ribasso'); logUnaVolta(ctx, bot, 'smm', '⏭ smart: mercato in ribasso, nessun acquisto (taglio 100%)', 'info'); return false; }
     imp = u.r6(imp * (1 - taglio / 100)); ridotto = ' · importo −' + taglio + '% (BTC in ribasso)'; rid.push('−' + taglio + '% BTC in ribasso');
@@ -381,10 +393,10 @@ async function compraVero(ctx, bot, d, p) {
   }
   const r = await O().esegui(ctx, bot, {lato: 'COMPRA', sym: d.sym, importo: imp, prezzoRif: p, motivo: d.motivo + ridotto + ani},
     {sig: d.sig, atr: d.atr, tCandela: d.tCandela, motivo: d.motivo + ridotto + ani, U: prof ? prof.uscite : null, animale: prof ? prof.id : (bot.profilo && bot.profilo.animale) || null, mint: d.mint, dec: d.dec, tf: d.tf || bot.tf, strategia: (d.sig && d.sig.strategia) || bot.strategia, stopPrevisto: lv.stop, obiettivoPrevisto: lv.obiettivo,
-      ind: d.ind || null, lungoGiorni: lungo ? (bot.lungo && bot.lungo.giorni) || 30 : null});
+      ind: Object.assign({}, d.ind || {}, {rbL: !!(S.mercato || {}).btcRibassoLento, rbR: !!(S.mercato || {}).btcRibassoRapido, rbRegola: bot.regimeBtc || 'rapido'}), lungoGiorni: lungo ? (bot.lungo && bot.lungo.giorni) || 30 : null});
   if (r === 'confermato' && sm) { contaSmart(ctx, bot, 'comprati'); if (ridotto) contaSmart(ctx, bot, 'ridotti'); }
   return r === 'confermato';
 }
 
-BS.motore = {contaSalto, correlazione, frenoGiorno, regimeBtc, giro, giroBot, compra, realeAperto, strategiaConfermata, freno, disponibile, impegnato, nonRealizzato, conflitto, oltreTetto, importo, occupati};
+BS.motore = {ribassoDi, contaSalto, correlazione, frenoGiorno, regimeBtc, giro, giroBot, compra, realeAperto, strategiaConfermata, freno, disponibile, impegnato, nonRealizzato, conflitto, oltreTetto, importo, occupati};
 })(globalThis.BS = globalThis.BS || {});
