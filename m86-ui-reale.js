@@ -66,12 +66,35 @@ UI.pagine.reale = function () {
       '<div class="bs-f"><label class="bs-lungo"><span class="bs-lt">password</span><input class="bs-inp" type="password" id="wPwS" autocomplete="current-password"></label></div>' +
       '<div class="bs-riga"><button class="bs-q" data-az="wMostra">MOSTRA CHIAVE (backup)</button><button class="bs-q bs-dg" data-az="wElimina">ELIMINA WALLET</button></div>' +
       (R.mostra ? '<div class="bs-chiave">' + h(R.mostra) + '</div><button class="bs-q bs-larga" data-az="wNascondi">nascondi</button>' : '')) + '</div>';
+  // 🧪 collaudo degli ordini di protezione Jupiter (solo con il wallet sbloccato)
+  if (sb) x += '<div class="bs-b">' + UI.sez('colJ', '🧪 Collaudo protezione Jupiter', UI.V.collaudo && UI.V.collaudo.attivo ? '⏳ in corso' : (S.collaudo ? 'ultimo: ' + h(String(S.collaudo.conclusione || '').split(':')[0]) : 'mai fatto'), () => colSez(S)) + '</div>';
   return x;
 };
 
+function colSez(S) {
+  const C = UI.V.collaudo, R = C ? C.R : S.collaudo, ico = {ok: '✅', errore: '❌', avviso: '⚠️', info: 'ℹ️'};
+  return '<div class="mut" style="font-size:11.5px">Prova in reale con circa ' + BS.collaudoTrigger.IMPORTO + ' $ di JUP: protezione stop + obiettivo su Jupiter, spostamento dello stop, errori voluti, 2 minuti «a telefono spento», trailing di Jupiter, scadenza, esecuzione vera e uscita del bot. Alla fine ritira e rivende tutto e calcola il costo. Durata 10–15 minuti con l\'app aperta.' + UI.qm('Servono circa ' + (BS.collaudoTrigger.IMPORTO + 0.5) + ' USDC e 0,01 SOL nel wallet del bot e la chiave API di Jupiter. Ogni transazione viene controllata con una simulazione prima della firma: esce solo il token previsto. Se qualcosa va storto o premi STOP, il collaudo annulla gli ordini, ritira i token e rivende in USDC. Durante la protezione i JUP stanno nel vault di Jupiter (custodito da Privy), non nel tuo wallet.') + '</div>' +
+    (C && C.attivo ? '<button class="bs-q bs-dg bs-larga" style="margin-top:6px" data-az="colStop">■ STOP (recupero)</button>' : '<button class="bs-hb bs-larga" style="justify-content:center;margin-top:6px" data-az="colAvvia">🧪 AVVIA IL COLLAUDO</button>') +
+    (R ? '<div style="font-size:11.5px;margin-top:8px;line-height:1.5">' + R.passi.map(p => ico[p.esito] + ' <b>' + h(String(p.n)) + '</b> ' + h(p.titolo) + (p.dettaglio ? ' <span class="mut">· ' + h(p.dettaglio) + '</span>' : '')).join('<br>') +
+      (R.conclusione ? '<div class="bs-blu" style="margin-top:6px"><b>Pronto per il reale:</b> ' + h(R.conclusione) + '</div>' : '') + '</div>' +
+      (!(C && C.attivo) ? '<button class="bs-q bs-larga" style="margin-top:6px" data-az="colScarica">⬇️ SCARICA IL RESOCONTO</button>' : '') : '');
+}
 async function venditore() { const A = BS.app; if (!A.wallet) throw new Error('sblocca prima il wallet'); return A.esecutori.reale; }
 async function prezzoJup(mint) { const t = await BS.app.deps.tok.perMint(mint); if (!t || !t.prezzo) throw new Error('prezzo non disponibile su Jupiter'); return t; }
 Object.assign(UI.azioni, {
+  colAvvia: async () => {
+    const A = BS.app; if (!A.wallet) { UI.avvisa('Sblocca prima il wallet'); return; }
+    if (!(await UI.chiedi({titolo: '🧪 Collaudo con soldi VERI', testo: 'Userà circa ' + BS.collaudoTrigger.IMPORTO + ' $ del wallet del bot: compra JUP, li mette in protezione su Jupiter, prova gli errori e alla fine rivende tutto. Costo previsto: pochi centesimi. Durata 10–15 minuti: tieni l\'app aperta.', ok: 'CONTINUA', rosso: true}))) return;
+    if (!(await UI.chiedi({titolo: 'Seconda conferma', testo: 'Confermi il collaudo in reale?', ok: 'AVVIA', rosso: true}))) return;
+    const C = BS.collaudoTrigger.creaCollaudo({wallet: A.wallet, rpc: A.deps.rpc, esecutore: A.esecutori.reale, tok: A.deps.tok, chiave: () => A.S.impostazioni.reale.jupKey,
+      log: t => A.ctx.log(null, t, 'info'), avanzamento: R => { A.S.collaudo = R; A.salva(); UI.render(); }});
+    UI.V.collaudo = {attivo: true, R: C.R, C}; UI.render();
+    try { await C.avvia(); } finally { UI.V.collaudo.attivo = false; A.S.collaudo = C.R; A.salva(); UI.render(); }
+  },
+  colStop: () => { const C = UI.V.collaudo; if (C && C.C) { C.C.ferma(); UI.avvisa('Fermo il collaudo e faccio il recupero…', true); } },
+  colScarica: () => { const R = (UI.V.collaudo && UI.V.collaudo.R) || BS.app.S.collaudo; if (!R) return; const ico = {ok: '✅', errore: '❌', avviso: '⚠️', info: 'ℹ️'};
+    const t = 'AITOL · collaudo protezione Jupiter · ' + new Date(R.inizio).toLocaleString('it-IT') + '\n\n' + R.passi.map(p => ico[p.esito] + ' ' + p.n + ' ' + p.titolo + (p.dettaglio ? ' — ' + p.dettaglio : '')).join('\n') + '\n\nPronto per il reale: ' + R.conclusione + '\n\nDati: ' + JSON.stringify(R.costi);
+    UI.scarica ? UI.scarica('aitol-collaudo-jupiter.txt', t) : UI.info('Resoconto', t); },
   wCrea: async () => {
     const a = pw('wPw1'), b = pw('wPw2'); if (a.length < 8) { UI.avvisa('Password: almeno 8 caratteri'); return; } if (a !== b) { UI.avvisa('Le due password non coincidono'); return; }
     const seg = await BS.wallet.crea(); UI.V.re.nuovo = {seg, testo: u.b58enc(seg), pw: a}; UI.render();

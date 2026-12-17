@@ -140,6 +140,7 @@ function crea(S, extra) {
     costiVeri: (() => { const L = S.costiVeri || [], ok = L.filter(c => c.costoPct != null);
       return {preventivi: L.length, falliti: L.length - ok.length, costoIngressoMedioPct: media(ok.map(c => c.costoPct)), impattoMedioPct: media(ok.map(c => c.impatto)),
         simulatoPerLatoPct: S.impostazioni && S.impostazioni.costi ? r2(S.impostazioni.costi.feePct + S.impostazioni.costi.slipPct) : null, ultimi: L.slice(-40)}; })(),
+    collaudoJupiter: S.collaudo || null,
     semafori: Object.fromEntries(Object.entries(S.semafori || {}).map(([m, v]) => [(BS.nomi['sol:' + m] || m.slice(0, 6)) + ' ' + m.slice(0, 6), {livello: v.livello, motivi: v.motivi, t: v.t}])),
     fermi: Object.fromEntries((S.bots || []).filter(b => b.fermi && Object.keys(b.fermi).length).map(b => [b.nome, Object.keys(b.fermi).map(BS.u.nome)])),
     qualitaDati: S.qualita ? {binanceVsJupiter: Object.fromEntries(Object.entries(S.qualita.diff).map(([k, d]) => [k, {controlli: d.n, mediaPct: r2(d.somma / d.n), maxPct: r2(d.max), ultimaPct: d.ultima}])),

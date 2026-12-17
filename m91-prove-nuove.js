@@ -584,5 +584,47 @@ P.push(
     atteso(!b.posizioni.length && S.log.some(l => /stop dentro i costi/.test(l.testo)), 'stop a −0,5% con costi 0,4% doveva essere scartato');
     return 'scartato';
   }}
+,
+  {nome: '🧪 Collaudo protezione Jupiter (Jupiter simulato): tutti i passaggi, errori voluti rifiutati, recupero finale e costo', async fn() {
+    let now = 1e12, jup = 0n, usdc = 20, ordini = {}, seq = 0; const P = 0.5;
+    const dorme = async ms => { now += ms; }, ora = () => now;
+    const W = {pubkey: 'Wal1111111111111111111111111111111111111111', firma: async () => new Uint8Array(64)};
+    const risp = (st, j) => ({ok: st < 400, status: st, text: async () => JSON.stringify(j)});
+    const fetchFn = async (url, init) => {
+      const path = url.replace('https://api.jup.ag/trigger/v2', ''), m = init.method, b = init.body ? JSON.parse(init.body) : {};
+      if (path === '/auth/challenge') return risp(200, {challenge: 'firma qui'});
+      if (path === '/auth/verify') return risp(200, {accessToken: 'T', refreshToken: 'R', expiresAt: new Date(now + 15 * 60e3).toISOString()});
+      if (path === '/vault') return risp(200, {vaultPubkey: 'Vault111'});
+      if (path === '/deposit/craft') return Number(b.amount) / 1e6 * P < 10 ? risp(400, {error: 'minimum 10 USD'}) : risp(200, {transaction: 'dGVzdA==', requestId: 'd' + (++seq)});
+      if (path === '/orders/price' && m === 'POST') { const id = 'o' + (++seq), o = {id, orderType: b.orderType, orderState: 'open', raw: b, amt: BigInt(b.inputAmount), exp: b.expiresAt}; jup -= o.amt; ordini[id] = o;
+        if (b.orderType === 'oco' && b.tpPriceUsd <= P) { o.orderState = 'filled'; o.outputAmount = String(Math.round(Number(o.amt) * P * 0.999)); usdc += Number(o.outputAmount) / 1e6; }
+        if (b.trailingBps) { o.triggerPriceUsd = P * 0.97; o.highWatermark = P; }
+        return risp(200, {id, txSignature: 's', depositConfirmed: true}); }
+      const mm = path.match(/^\/orders\/price\/(o\d+)$/);
+      if (mm && m === 'PATCH') { if (b.trailingBps) return risp(400, {error: 'cannot convert'}); if (b.tpPriceUsd <= b.slPriceUsd) return risp(400, {error: 'tp must be > sl'}); return risp(200, {id: mm[1]}); }
+      const mc = path.match(/^\/orders\/price\/cancel\/(o\d+)$/);
+      if (mc) { const o = ordini[mc[1]]; if (!o || o.orderState !== 'open') return risp(400, {error: 'not cancellable'}); o.orderState = 'ready_to_cancel'; return risp(200, {id: o.id, transaction: 'dGVzdA==', requestId: 'c' + o.id}); }
+      const mf = path.match(/^\/orders\/price\/confirm-cancel\/(o\d+)$/);
+      if (mf) { const o = ordini[mf[1]]; o.orderState = 'cancelled'; jup += o.amt; return risp(200, {id: o.id, txSignature: 'w'}); }
+      if (path.startsWith('/orders/history')) { Object.values(ordini).forEach(o => { if (o.orderState === 'open' && o.exp < now) { o.orderState = 'expired'; jup += o.amt; } });
+        const act = /state=active/.test(path); return risp(200, {orders: Object.values(ordini).filter(o => act ? ['open', 'ready_to_cancel'].includes(o.orderState) : ['filled', 'cancelled', 'expired'].includes(o.orderState)).map(o => Object.assign({userPubkey: W.pubkey}, o, {amt: undefined, raw: undefined}))}); }
+      return risp(404, {error: 'sconosciuto ' + path});
+    };
+    const esecutore = {saldi: async () => ({usdc, sol: 0.05}), invia: async r => { if (r.lato === 'COMPRA') { const q = BigInt(Math.round(r.importo / P * 0.998 * 1e6)); jup += q; usdc -= r.importo; return {stato: 'confermato', fill: {costo: r.importo, prezzo: P / 0.998, qtyRaw: q.toString()}}; }
+      const q = BigInt(r.qtyRaw); jup -= q; usdc += Number(q) / 1e6 * P * 0.998; return {stato: 'confermato', fill: {}}; }};
+    const rpc = {contiToken: async () => [{mint: BS.collaudoTrigger.JUP, raw: jup, conto: 'c'}]};
+    const tok = {prezzi: async () => ({[BS.collaudoTrigger.JUP]: P})};
+    const c0 = BS.reale.controlla, f0 = BS.reale.firma; BS.reale.controlla = async () => ({ok: true, motivi: []}); BS.reale.firma = async b64 => ({b64});
+    let R; try { R = await BS.collaudoTrigger.creaCollaudo({wallet: W, rpc, esecutore, tok, chiave: () => 'K', fetchFn, dorme, ora}).avvia(); } finally { BS.reale.controlla = c0; BS.reale.firma = f0; }
+    const es = n => (R.passi.find(p => String(p.n) === n) || {}).esito;
+    ['1', '2', '3', '4', '5', '6', '7', '8a', '8b', '8c', '9', '13', '8d', '10', '11', '12'].forEach(n => atteso(es(n) === 'ok', 'passaggio ' + n + ' non ok: ' + JSON.stringify(R.passi.filter(p => String(p.n) === n))));
+    atteso(/^SÌ/.test(R.conclusione) && jup === 0n && R.costi.totale && R.costi.totale.usdc > 0 && R.costi.totale.usdc < 0.2, 'conclusione o recupero sbagliati: ' + R.conclusione + ' · JUP ' + jup + ' · ' + JSON.stringify(R.costi.totale));
+    // seconda prova: Jupiter rifiuta la creazione della protezione → il recupero deve rivendere tutti i JUP
+    jup = 0n; usdc = 20; ordini = {}; const f1 = fetchFn, rotto = async (url, init) => /\/orders\/price$/.test(url) && init.method === 'POST' ? risp(500, {error: 'errore interno'}) : f1(url, init);
+    BS.reale.controlla = async () => ({ok: true, motivi: []}); BS.reale.firma = async b64 => ({b64});
+    let R2; try { R2 = await BS.collaudoTrigger.creaCollaudo({wallet: W, rpc, esecutore, tok, chiave: () => 'K', fetchFn: rotto, dorme, ora}).avvia(); } finally { BS.reale.controlla = c0; BS.reale.firma = f0; }
+    atteso(jup === 0n && /^NO/.test(R2.conclusione) && R2.passi.some(p => p.n === 'R' && /rivenduti/.test(p.dettaglio)), 'con errore il recupero doveva rivendere i JUP: ' + jup + ' · ' + R2.conclusione);
+    return R.passi.length + ' passaggi · ' + R.conclusione.slice(0, 40) + ' · costo ' + R.costi.totale.usdc + ' USDC · con errore: recupero ok';
+  }}
 );
 })(globalThis.BS = globalThis.BS || {});
