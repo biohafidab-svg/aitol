@@ -314,7 +314,7 @@ P.push(
     const c = BS.prove.serie(700, 41), A0 = BS.ind.analyze(c);
     let n = 0, ok = true, spente = 0;
     for (let i = 300; i < 700; i++) { const s = BS.strategie.segnale('opportunista', BS.strategie.vista(A0, c, i), BS.strategie.parametri('opportunista')); if (s) { n++; if (!BS.strategie.ELENCO[s.strategia] || s.strategia === 'opportunista' || !/🧭/.test(s.motivo)) ok = false; } }
-    BS.strategie.impostaSpente(['trend', 'rimbalzo', 'rottura', 'slancio', 'capitolazione']);
+    BS.strategie.impostaSpente(['trend', 'rimbalzo', 'rottura', 'slancio', 'capitolazione', 'tartarugaTrend', 'crollo']);
     for (let i = 300; i < 700; i++) if (BS.strategie.segnale('opportunista', BS.strategie.vista(A0, c, i), BS.strategie.parametri('opportunista'))) spente++;
     BS.strategie.impostaSpente([]);
     atteso(ok, 'segnale senza strategia scelta valida');
@@ -774,6 +774,38 @@ P.push(
     ({S} = await prova(2));
     atteso(S.mercato.btcRibassoRapido === true, 'con solo 2 chiusure sopra la 50 il ribasso rapido deve restare');
     return 'rapida: finita dopo 3 chiusure · lenta: ancora ribasso · ogni bot la sua';
+  }}
+,
+  {nome: '🐢📈 Trend lento: compra alla PRIMA chiusura sopra il massimo di 20, esce sotto il minimo di 10; 🔄 Rotazione: classifica per salita, tenuta 7 giorni', async fn() {
+    const D = 86400e3, c = []; for (let k = 0; k < 120; k++) { const px = k < 100 ? 100 + (k % 5) : 110 + (k - 100) * 2; c.push({t: k * D, o: px - 0.5, h: px + 0.5, l: px - 1, c: px, v: 100, ct: k * D + D - 1}); }
+    const A0 = BS.ind.analyze(c), P = BS.strategie.parametri('tartarugaTrend'); let primo = -1, n = 0;
+    for (let i = 60; i < 120; i++) { const s = BS.strategie.segnale('tartarugaTrend', BS.strategie.vista(A0, c, i), P); if (s) { n++; if (primo < 0) primo = i; } }
+    atteso(primo === 100 && n === 1, 'trend lento: doveva entrare solo alla candela 100, entrate ' + n + ' prima ' + primo);
+    const giu = c.slice(0, 120).concat(Array.from({length: 15}, (_, j) => { const px = 148 - j * 3; return {t: (120 + j) * D, o: px + 1, h: px + 1.5, l: px - 1, c: px, v: 100, ct: (120 + j) * D + D - 1}; }));
+    const A1 = BS.ind.analyze(giu); let usc = null; for (let i = 120; i < giu.length && !usc; i++) usc = BS.strategie.esci('tartarugaTrend', BS.strategie.vista(A1, giu, i), P);
+    atteso(/minimo di 10/.test(usc || ''), 'trend lento: uscita sotto il minimo di 10 mancante');
+    // rotazione nel bot: tiene le più salite, tutte valutate anche con il tempo del giro finito, tenuta 7 giorni
+    const sale = (r) => Array.from({length: 120}, (_, k) => { const px = 100 * Math.pow(1 + r, k); return {t: k * D, o: px, h: px * 1.01, l: px * 0.99, c: px, v: 100, ct: k * D + D - 1}; });
+    const {S, ctx} = BS.prove.ambiente({candele: {AUSDT: sale(0.002), BUSDT: sale(0.01), CUSDT: sale(0.006)}, prezzi: {AUSDT: 100 * Math.pow(1.002, 119), BUSDT: 100 * Math.pow(1.01, 119), CUSDT: 100 * Math.pow(1.006, 119)}, t: 120 * D + 5000});
+    const b = BS.prove.bot(S, {strategia: 'rotazione', tf: '1d', lista: ['AUSDT', 'BUSDT', 'CUSDT']}); b.soldi.posMax = 1; b.uscite.regola = true; ctx.budgetSegnaliMs = -1;
+    await BS.motore.giro(ctx);
+    atteso(b.posizioni.length === 1 && b.posizioni[0].sym === 'BUSDT' && b.posizioni[0].maxCandele === 7, 'rotazione: doveva comprare la più salita (B) con tenuta 7: ' + JSON.stringify(b.posizioni.map(p => [p.sym, p.maxCandele])));
+    return 'trend lento: 1 entrata, uscita al minimo · rotazione: B (+1%/giorno), 7 giorni';
+  }},
+  {nome: '🦎🩸 Modalità crollo: BTC −9% in 24h → i Camaleonte guardano SOLO i supporti su 4h e 1d, con ordine limite, anche in pausa BTC; gli altri bot no', async fn() {
+    const {S, ctx, F} = BS.prove.ambiente({candele: {SOLUSDT: BS.prove.serie(300, 3)}, prezzi: {SOLUSDT: 100}, btc: -9});
+    const cam = BS.prove.bot(S, {nome: 'cam', tf: '1h'}); cam.profilo = {tipo: 'camaleonte'};
+    const nor = BS.prove.bot(S, {nome: 'nor', tf: '1h'});
+    const visti = [], s0 = BS.strategie.segnale;
+    BS.strategie.segnale = (id, A, P) => { visti.push(id + '|' + (A.t != null ? 'x' : '')); return id === 'crollo' ? {score: 1, livello: 90, dimensione: 0.5, livelli: {tipo: 'prezzo', stop: 85, obiettivo: 110}, motivo: 'prova crollo'} : null; };
+    const c0 = ctx.fonte.candele, tfs = []; ctx.fonte.candele = async (sym, tf, n) => { tfs.push(tf); return c0(sym, tf, n); };
+    try { await BS.motore.giro(ctx); } finally { BS.strategie.segnale = s0; }
+    atteso(S.mercato.crolloT && S.log.some(l => /modalità crollo/.test(l.testo)), 'modalità crollo non attivata');
+    atteso(cam.ordini.length === 1 && cam.ordini[0].livello === 90 && cam.ordini[0].sig.strategia === 'crollo', 'il Camaleonte doveva mettere un ordine limite sul supporto: ' + JSON.stringify(cam.ordini.map(o => o.livello)));
+    atteso(tfs.includes('4h') && tfs.includes('1d'), 'doveva guardare 4h e 1d: ' + tfs.join(','));
+    atteso(!nor.ordini.length && !nor.posizioni.length && nor.blocco && /pausa/.test(nor.blocco), 'il bot normale doveva restare in pausa BTC');
+    atteso(BS.motore.crolloAttivo(S, F.t + 47 * 3600e3) && !BS.motore.crolloAttivo(S, F.t + 49 * 3600e3), 'durata 48 ore');
+    return 'Camaleonte: ordine limite al supporto (4h/1d) · bot normale: in pausa';
   }}
 );
 })(globalThis.BS = globalThis.BS || {});

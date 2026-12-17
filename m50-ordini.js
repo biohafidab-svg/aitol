@@ -116,6 +116,7 @@ function apriPosizione(ctx, bot, ord, fill, firma) {
     atr0: p.atr > 0 ? p.atr : null, costoPct: 2 * ((ctx.S.impostazioni.costi.feePct || 0) + (ctx.S.impostazioni.costi.slipPct || 0)),
     diag: Object.assign({}, p.ind || {}, {score: p.sig && u.num(p.sig.score) ? u.r6(p.sig.score) : null, regime: p.sig && p.sig.regime || null, slipPct: ord.prezzoRif > 0 ? u.r6((fill.prezzo / ord.prezzoRif - 1) * 100) : null})};
   if (p.U) pos.U = p.U; if (p.animale) pos.animale = p.animale; if (p.animale) pos.diag.animale = p.animale;
+  if (!p.lungoGiorni && p.sig && p.sig.maxCandele > 0) pos.maxCandele = p.sig.maxCandele;   // 🔄 rotazione: tenuta massima in candele
   if (p.lungoGiorni) { pos.maxCandele = p.lungoGiorni; pos.parti = 1; pos.parte = ord.importo; pos.entry0 = fill.prezzo; }
   bot.posizioni.push(pos);
   ctx.log(bot, '🟢 comprato ' + pos.nome + ' a ' + u.prezzo(pos.entry) + ' · ' + u.usd(pos.costo) + ' · stop ' + u.prezzo(pos.stop) + ' · obiettivo ' + u.prezzo(pos.obiettivo) + (pos.motivo ? ' · ' + pos.motivo : ''), 'compra');
