@@ -171,7 +171,7 @@ function creaCollaudo({wallet, rpc, esecutore, tok, chiave, log, avanzamento, fe
         if (ex) {
           const f = await attendi(async () => { const o = await trova(ex.id, 'past'); return o ? o : null; }, 300e3, 8000);
           if (f) stato.ordini.delete(ex.id);
-          const out = f && (Number(f.outputAmount || 0) / 1e6), valore = Number(qEx) / 1e6 * p;
+          const fe = f ? (f.events || []).filter(e => e.type === 'fill') : [], out = f && (Number(f.outputAmount || fe.reduce((a, e) => a + Number(e.outputAmount || e.amount || 0), 0) || 0) / 1e6), valore = Number(qEx) / 1e6 * p;
           R.costi.esecuzione = f ? {stato: f.orderState, usdcRicevuti: out, valoreAlPrezzo: valore, costoPct: out ? Math.round((1 - out / valore) * 1e4) / 100 : null, secondi: Math.round((ora() - t12) / 1000)} : null;
           segna(12, 'esecuzione vera di un ordine Jupiter', f && f.orderState === 'filled' ? 'ok' : 'errore',
             f ? 'stato ' + f.orderState + (out ? ' · ricevuti ' + out.toFixed(4) + ' USDC per ' + valore.toFixed(4) + ' $ di JUP (costo ' + R.costi.esecuzione.costoPct + '%)' : '') + ' · ' + R.costi.esecuzione.secondi + ' s' : 'non eseguito entro 5 minuti');

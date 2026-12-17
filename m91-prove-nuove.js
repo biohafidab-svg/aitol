@@ -628,5 +628,73 @@ P.push(
     atteso(jup === 0n && /^NO/.test(R2.conclusione) && R2.passi.some(p => p.n === 'R' && /rivenduti/.test(p.dettaglio)), 'con errore il recupero doveva rivendere i JUP: ' + jup + ' · ' + R2.conclusione);
     return R.passi.length + ' passaggi · ' + R.conclusione.slice(0, 40) + ' · costo ' + R.costi.totale.usdc + ' USDC · con errore: recupero ok';
   }}
+,
+  {nome: '🛡 Protezione Jupiter nei BOT reali (Jupiter simulato): attivazione, stop che segue il trailing, uscita del bot, esecuzione da Jupiter, scadenza, quantità cambiata, sotto 10 $, errore che rimanda la vendita', async fn() {
+    const M = 'Mint1111111111111111111111111111111111111111', USDC = BS.reale.USDC, W = {pubkey: 'Wal1111111111111111111111111111111111111111', firma: async () => new Uint8Array(64)};
+    let now = 1e12, seq = 0, rompiCancel = false; const bal = {[M]: 0n}, ord = {}, patch = [];
+    const dorme = async ms => { now += ms; }, ora = () => now;
+    const risp = (st, j) => ({ok: st < 400, status: st, text: async () => JSON.stringify(j)});
+    const fetchFn = async (url, init) => {
+      const path = url.replace('https://api.jup.ag/trigger/v2', ''), m = init.method, b = init.body ? JSON.parse(init.body) : {};
+      if (path === '/auth/challenge') return risp(200, {challenge: 'x'});
+      if (path === '/auth/verify') return risp(200, {accessToken: 'T', refreshToken: 'R', expiresAt: new Date(now + 15 * 60e3).toISOString()});
+      if (path === '/deposit/craft') return risp(200, {transaction: 'dGVzdA==', requestId: 'd' + (++seq)});
+      if (path === '/orders/price' && m === 'POST') { const id = 'o' + (++seq); bal[b.inputMint] -= BigInt(b.inputAmount); ord[id] = {id, orderState: 'open', inputMint: b.inputMint, initialInputAmount: b.inputAmount, slPriceUsd: b.slPriceUsd, tpPriceUsd: b.tpPriceUsd, expiresAt: b.expiresAt, amt: BigInt(b.inputAmount)}; return risp(200, {id, depositConfirmed: true}); }
+      let mm = path.match(/^\/orders\/price\/(o\d+)$/);
+      if (mm && m === 'PATCH') { patch.push(b); Object.assign(ord[mm[1]], {slPriceUsd: b.slPriceUsd, tpPriceUsd: b.tpPriceUsd}); return risp(200, {id: mm[1]}); }
+      mm = path.match(/^\/orders\/price\/cancel\/(o\d+)$/);
+      if (mm) { if (rompiCancel) return risp(500, {error: 'errore interno'}); const o = ord[mm[1]]; if (o.orderState !== 'open') return risp(400, {error: 'not cancellable'}); o.orderState = 'ready_to_cancel'; return risp(200, {transaction: 'dGVzdA==', requestId: 'c'}); }
+      mm = path.match(/^\/orders\/price\/confirm-cancel\/(o\d+)$/);
+      if (mm) { const o = ord[mm[1]]; o.orderState = 'cancelled'; bal[o.inputMint] += o.amt; return risp(200, {id: o.id}); }
+      if (path.startsWith('/orders/history')) { const act = /state=active/.test(path); return risp(200, {orders: Object.values(ord).filter(o => act ? ['open', 'ready_to_cancel'].includes(o.orderState) : ['filled', 'cancelled', 'expired'].includes(o.orderState)).map(o => Object.assign({}, o, {amt: undefined}))}); }
+      return risp(404, {error: path});
+    };
+    const rpc = {contiToken: async () => Object.keys(bal).map(k => ({mint: k, raw: bal[k], conto: 'c'}))};
+    let vendite = 0; const reale = {reale: true, preflight: async () => '', verifica: async () => ({stato: 'incerto'}),
+      invia: async r => { if (r.lato === 'COMPRA') { const q = BigInt(Math.round(r.importo / 2 * 1e6)); bal[M] += q; return {stato: 'confermato', firma: 'f', fill: {costo: r.importo, qty: Number(q) / 1e6, qtyRaw: q.toString(), prezzo: 2}}; }
+        const q = BigInt(r.qtyRaw); if (bal[M] < q) return {stato: 'fallito', errore: 'token non nel wallet'}; bal[M] -= q; vendite++; return {stato: 'confermato', firma: 'g', fill: {ricavo: Number(q) / 1e6 * 2, qty: Number(q) / 1e6, prezzo: 2}}; }};
+    const {S, ctx} = BS.prove.ambiente({esecutori: {reale}}), b = BS.prove.bot(S, {strategia: 'trend', tf: '1h'}); b.modo = 'reale';
+    ctx.protezione = BS.protezione.crea({wallet: () => W, rpc, chiave: () => 'K', fetchFn, dorme, ora});
+    const c0 = BS.reale.controlla, f0 = BS.reale.firma; BS.reale.controlla = async () => ({ok: true, motivi: []}); BS.reale.firma = async x => ({b64: x});
+    const compra = async usd => BS.ordini.esegui(ctx, b, {lato: 'COMPRA', sym: 'XUSDT', importo: usd, prezzoRif: 2, motivo: 'prova'}, {sig: {livelli: {tipo: 'prezzo', stop: 1.9, obiettivo: 2.3}}, atr: 0.05, mint: M, dec: 6, tf: '1h', strategia: 'trend'});
+    const giro = async () => { now += 25e3; await ctx.protezione.giro(ctx, {XUSDT: 2}); };
+    try {
+      // 1 attivazione dopo l'acquisto
+      await compra(20); await giro(); let pos = b.posizioni[0];
+      atteso(pos.prot && pos.prot.stato === 'attiva' && ord[pos.prot.id] && bal[M] === 0n, '1 protezione non attivata: ' + JSON.stringify(pos.prot));
+      // 2 lo stop su Jupiter segue lo stop della posizione (trailing)
+      pos.stop = 1.97; await giro(); atteso(patch.length === 1 && Math.abs(patch[0].slPriceUsd - 1.97) < 1e-9 && pos.prot.sl === 1.97, '2 stop su Jupiter non aggiornato');
+      await giro(); atteso(patch.length === 1, '2b aggiornamento ripetuto senza motivo');
+      // 3 uscita decisa dal bot: annulla + ritira, poi vende
+      await BS.ordini.esegui(ctx, b, {lato: 'VENDI', sym: 'XUSDT', qty: pos.qty, prezzoRif: 2, posId: pos.id, motivo: 'regola'});
+      atteso(!b.posizioni.length && vendite === 1 && Object.values(ord).every(o => o.orderState !== 'open'), '3 uscita del bot con protezione non riuscita');
+      // 4 Jupiter esegue lo stop da solo: la posizione si chiude nel diario
+      await compra(20); await giro(); pos = b.posizioni[0]; const id4 = pos.prot.id;
+      Object.assign(ord[id4], {orderState: 'filled', outputAmount: '19500000', events: [{type: 'fill', orderContext: 'stop_loss', outputAmount: '19500000'}]});
+      await giro(); const d4 = S.diario[S.diario.length - 1];
+      atteso(!b.posizioni.length && d4 && Math.abs(d4.pnl - (19.5 - 20)) < 0.01 && /Jupiter/.test(d4.m), '4 esecuzione di Jupiter non registrata: ' + JSON.stringify(d4));
+      // 5 scadenza: i token tornano, la protezione si rimette
+      await compra(20); await giro(); pos = b.posizioni[0]; const id5 = pos.prot.id; ord[id5].orderState = 'expired'; bal[M] += ord[id5].amt;
+      await giro(); atteso(!pos.prot, '5a dopo la scadenza la protezione doveva ripartire'); await giro();
+      atteso(pos.prot && pos.prot.stato === 'attiva' && pos.prot.id !== id5, '5b protezione non rimessa dopo la scadenza');
+      // 6 quantità cambiata (parte 2 del Rimbalzo lungo): tolgo e rimetto con la quantità nuova
+      const id6 = pos.prot.id; bal[M] += 5000000n; pos.qtyRaw = String(BigInt(pos.qtyRaw) + 5000000n); pos.qty += 5; await giro();
+      atteso(ord[id6].orderState === 'cancelled' && pos.prot && pos.prot.qtyRaw === pos.qtyRaw && ord[pos.prot.id].initialInputAmount === pos.qtyRaw, '6 protezione non aggiornata alla quantità nuova');
+      // 7 Jupiter non risponde all'annullo: la vendita del bot viene RIMANDATA (lo stop su Jupiter resta) e riprova dopo
+      rompiCancel = true; const v0 = vendite;
+      const r7 = await BS.ordini.esegui(ctx, b, {lato: 'VENDI', sym: 'XUSDT', qty: pos.qty, prezzoRif: 2, posId: pos.id, motivo: 'regola'});
+      atteso(r7 === 'fallito' && b.posizioni.length === 1 && vendite === v0 && pos.prot.stato === 'attiva' && S.log.some(l => /vendita rimandata/.test(l.testo)), '7 con errore la vendita doveva essere rimandata');
+      rompiCancel = false; await BS.ordini.esegui(ctx, b, {lato: 'VENDI', sym: 'XUSDT', qty: pos.qty, prezzoRif: 2, posId: pos.id, motivo: 'regola'});
+      atteso(!b.posizioni.length && vendite === v0 + 1, '7b al secondo tentativo doveva vendere');
+      // 8 sotto 10 $: nessuna protezione, con il motivo
+      await compra(6); await giro(); pos = b.posizioni[0];
+      atteso(pos.prot && pos.prot.stato === 'nessuna' && /10/.test(pos.prot.motivo) && bal[M] > 0n, '8 sotto 10 $ non doveva proteggere');
+      // 9 l'app si ferma a metà creazione: al giro dopo l'ordine esistente viene ripreso, non duplicato
+      BS.ordini.chiudiPosizione(ctx, b, pos, {ricavo: 6, prezzo: 2, qty: pos.qty}, 'prova'); bal[M] = 0n;
+      await compra(20); pos = b.posizioni[0]; const n9 = Object.keys(ord).length; await giro(); const id9 = pos.prot.id; pos.prot = {stato: 'creazione', t: now}; await giro();
+      atteso(pos.prot.stato === 'attiva' && pos.prot.id === id9 && Object.keys(ord).length === n9 + 1, '9 ordine ripreso male dopo un arresto a metà');
+    } finally { BS.reale.controlla = c0; BS.reale.firma = f0; }
+    return 'attiva · stop segue · uscita bot · eseguita da Jupiter · scadenza · quantità · errore rimanda · sotto 10 $ · ripresa';
+  }}
 );
 })(globalThis.BS = globalThis.BS || {});

@@ -135,6 +135,7 @@ async function giro(ctx) {
     try { await giroBot(ctx, bot, prezzi, pausa, assente); }
     catch (e) { logUnaVolta(ctx, bot, 'err', '❌ errore nel giro: ' + (e && e.message || e), 'avviso'); }
   }
+  if (ctx.protezione) { try { await ctx.protezione.giro(ctx, prezzi); } catch (e) { ctx.erroreRete && ctx.erroreRete('Jupiter · protezione', e); } }   // 🛡 protezione su Jupiter delle posizioni reali
   if (BS.diagnosi) BS.diagnosi.seguiOmbre(S, prezzi, now);
   S.ultimoGiro = now; ctx.salva();
 }

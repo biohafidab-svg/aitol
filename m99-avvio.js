@@ -37,6 +37,7 @@ let occupato = false, ultimoGiroT = 0, giroInizio = 0;
 const notificati = {};
 function collega() {
   A.ctx = BS.creaCtx({S: A.S, fonte, storage, esecutori: A.esecutori}); A.collegaReale(); BS.iniettate.carica(A.S);
+  A.ctx.protezione = BS.protezione.crea({wallet: () => A.wallet, rpc, chiave: chiaveJup});   // 🛡 ordini di protezione su Jupiter per le posizioni reali
   // diagnosi 2: preventivo Jupiter (senza comprare) per misurare il costo vero degli acquisti simulati
   A.ctx.preventivo = async (mint, dec, usd) => { if (!(usd >= 1)) return null;
     const q = await jup.ordine({inMint: BS.reale.USDC, outMint: mint, amountRaw: Math.round(usd * 1e6)}); if (!q.ok) return {errore: q.errore};

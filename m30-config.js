@@ -43,7 +43,7 @@ BS.impostazioniBase = () => ({
   telefono: {sottofondo: true, notifiche: 'reale'},
   strategieSpente: [], labAuto: true,                   // strategie spente (pagina STRATEGIE) · Lab automatico in simulazione     // solo APK: servizio Android e notifiche del telefono
   aspetto: {},                                          // solo grafica (m88)                       // nuove nate in reale: solo con sblocco apposito, $ massimi per token
-  reale: {rpc: 'https://api.mainnet-beta.solana.com', jupKey: '', sbloccoManuale: false, keystore: false, riservaSol: 0.02,
+  reale: {rpc: 'https://api.mainnet-beta.solana.com', jupKey: '', sbloccoManuale: false, keystore: false, protezioneJup: true, riservaSol: 0.02,
     slippageMaxPct: 1, impattoMaxPct: 1, divergenzaMaxPct: 3, solCommissioniMax: 0.005, phantom: false}
 });
 

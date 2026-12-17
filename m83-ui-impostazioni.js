@@ -78,7 +78,8 @@ const RPC_OK = /^https:\/\/(api\.mainnet-beta\.solana\.com|solana-rpc\.publicnod
 UI.validaImp = {'reale.rpc': v => RPC_OK.test(v) ? '' : 'Nodo non ammesso: usa api.mainnet-beta.solana.com, publicnode, ankr, helius, quiknode o alchemy (https)', 'reale.jupKey': v => !v || /^[\w-]{8,80}$/.test(v) ? '' : 'chiave Jupiter non valida'};
 UI.realeImpostazioni = function () {
   const A = BS.app, I = A.S.impostazioni, R = I.reale;
-  return UI.ck('sblocco manuale del reale', 'sbloccoManuale', R.sbloccoManuale, 'Apre il reale anche se nessuna strategia è confermata dal Lab. Chiede due conferme. Sulla card dei bot reali resta la riga gialla «⚠ strategia non confermata», senza blocchi.', 'ckReale') +
+  return UI.ck('🛡 protezione su Jupiter', 'imp:reale.protezioneJup', R.protezioneJup !== false, 'Dopo ogni acquisto reale da almeno 10 $ mette su Jupiter stop + obiettivo: se il telefono perde la rete, lo stop resta attivo. Lo stop su Jupiter segue pareggio e trailing. Mentre è attiva i token stanno nel vault di Jupiter (custodito da Privy), non nel wallet. Costa circa 2 piccole transazioni in più per operazione. Provata dal collaudo del 17/12.') +
+    UI.ck('sblocco manuale del reale', 'sbloccoManuale', R.sbloccoManuale, 'Apre il reale anche se nessuna strategia è confermata dal Lab. Chiede due conferme. Sulla card dei bot reali resta la riga gialla «⚠ strategia non confermata», senza blocchi.', 'ckReale') +
     UI.ck('nuove nate anche in reale', 'nateReale', I.nateReale, 'Le nuove nate (token di poche ore) sono di base solo in simulazione. Con questo sblocco anche in reale, con il tetto per token qui sotto.', 'ckReale') +
     '<div class="bs-f">' + UI.campo('tetto nuove nate $ per token', 'imp:tettoNate', I.tettoNate, {tipo: 'num'}) +
     UI.campo('riserva SOL commissioni', 'imp:reale.riservaSol', R.riservaSol, {tipo: 'num', aiuto: 'Sotto questa quantità di SOL nel wallet il bot non compra (servono SOL per vendere).'}) +

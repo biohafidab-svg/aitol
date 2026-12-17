@@ -38,6 +38,12 @@ const bloccata = (bot, sym) => bot.inCorso.some(o => o.sym === sym);
 async function esegui(ctx, bot, rich, piano) {
   const pos0 = rich.posId ? bot.posizioni.find(p => p.id === rich.posId) : null, ex = ctx.esecutore(bot);
   const mint = (pos0 && pos0.mint) || (piano && piano.mint) || null, dec = pos0 ? pos0.dec : piano ? piano.dec : null;
+  if (rich.lato === 'VENDI' && pos0 && pos0.prot && pos0.prot.stato !== 'nessuna' && pos0.prot.stato !== 'errore' && bot.modo === 'reale') {   // 🛡 prima di vendere tolgo la protezione Jupiter
+    let rl; if (!ctx.protezione || pos0.prot.stato !== 'attiva') rl = 'errore: protezione in ' + (pos0.prot.stato === 'creazione' ? 'creazione' : 'ritiro') + ', attendo';
+    else { try { rl = await ctx.protezione.rilascia(ctx, bot, pos0, rich.motivo); } catch (e) { rl = 'errore: ' + (e && e.message || e); } }
+    if (rl === 'venduta') { ctx.log(bot, 'ℹ️ ' + u.nome(rich.sym) + ': già venduta da Jupiter (protezione)', 'info'); return 'fallito'; }
+    if (rl !== 'ok') { ctx.log(bot, '⏳ ' + u.nome(rich.sym) + ': vendita rimandata, la protezione Jupiter non si è tolta (' + String(rl).replace(/^errore: /, '') + ') · lo stop su Jupiter resta attivo, riprovo', 'avviso'); return 'fallito'; }
+  }
   if (ex.preflight && rich.lato === 'COMPRA') {             // reale: SOL per le commissioni e USDC sufficienti, prima di preparare l'ordine
     let e; try { e = await ex.preflight(rich.importo); } catch (er) { e = er.message; }
     if (e) { ctx.log(bot, '⏭ ' + u.nome(rich.sym) + ': acquisto non fatto · ' + e, 'avviso'); return 'fallito'; }
