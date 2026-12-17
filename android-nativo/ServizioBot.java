@@ -23,6 +23,9 @@ public class ServizioBot extends Service {
     static volatile ServizioBot attivo;
     static volatile long periodoMs = 20000;
     static volatile String testo = "avvio…";
+    // ⏰ guardiano: la pagina segnala ogni giro completato; se per 1 ora non ne arriva nessuno avviso con una notifica
+    static volatile long ultimoGiroOk = System.currentTimeMillis();
+    static volatile boolean allarmeGiri = false;
     private static final String CANALE = "aitol_servizio";
     private static final String CANALE_OP = "aitol_operazioni";
     private static int idOp = 100;
@@ -33,6 +36,11 @@ public class ServizioBot extends Service {
         @Override
         public void run() {
             try { AitolNativo.giro(); } catch (Exception ignored) { }
+            long fermo = System.currentTimeMillis() - ultimoGiroOk;
+            if (fermo > 3600000L && !allarmeGiri) {
+                allarmeGiri = true;
+                try { notificaOperazione(ServizioBot.this, "AITOL ⚠ bot fermo", "Nessun giro completato da " + (fermo / 60000L) + " minuti. Apri l'app per controllare (rete, batteria, wallet)."); } catch (Exception ignored) { }
+            }
             // diario del servizio: quante volte ha battuto e quando (per capire se Android lo chiude o se è la pagina a fermarsi)
             getSharedPreferences("aitol_servizio", MODE_PRIVATE).edit().putLong("n", getSharedPreferences("aitol_servizio", MODE_PRIVATE).getLong("n", 0) + 1).putLong("t", System.currentTimeMillis()).apply();
             h.postDelayed(this, periodoMs);

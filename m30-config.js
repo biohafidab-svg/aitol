@@ -21,8 +21,7 @@ BS.UNIVERSI = {
     c('WIFUSDT', 'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm', 6),
     // token di Solana anche su Binance (le candele arrivano da Binance se la coppia c'è e il prezzo coincide; altrimenti esclusi con una riga nel log)
     s('pumpCmXqMfrsAkQ5r49WcJnRayYRqmXz6ae8H7H9Dfn', 'PUMP', 6), s('6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN', 'TRUMP', 6),
-    s('2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv', 'PENGU', 6), s('rndrizKT3MK1iimdxRdWabcF7Zg7AR5T4nud4EkHBof', 'RENDER', 8),
-    s('Grass7B4RdKfBCjTKgSqnXkqjwiGvQyFbuSCUJr3XXjs', 'GRASS', 9)]},
+    s('2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv', 'PENGU', 6), s('rndrizKT3MK1iimdxRdWabcF7Zg7AR5T4nud4EkHBof', 'RENDER', 8)]},   // GRASS tolta: non è su Binance, i bot la saltavano sempre
   // 🏆 Top 100 (o 200): lista aggiornata ogni giorno dalla classifica per capitalizzazione (m68); questa è solo la riserva
   grandi: {nome: '🏆 Top 100', top: true, lista: [c('BTCUSDT'), c('ETHUSDT'), c('SOLUSDT', 'So11111111111111111111111111111111111111112', 9), c('BNBUSDT'), c('XRPUSDT'), c('ADAUSDT'), c('DOGEUSDT'), c('LINKUSDT')]},
   mia: {nome: '📋 Mia lista', lista: []},

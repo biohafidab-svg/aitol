@@ -403,3 +403,8 @@ body.mini .bs-card:not(.o){cursor:pointer}
 .bs-mini.nuovo polyline{stroke-dasharray:1;stroke-dashoffset:1;animation:bsDraw 1.1s ease-out forwards}
 .bs-mini.lampo{animation:bsLampo 1.4s ease-out 1,bsBreath calc(3.6s - 2s * var(--agi)) ease-in-out 1.4s infinite}
 @keyframes bsLampo{0%{filter:drop-shadow(0 0 2px #fff)}15%{filter:drop-shadow(0 0 10px #fff) drop-shadow(0 0 18px #fff);transform:scale(1.25)}100%{filter:drop-shadow(0 0 2.5px rgba(255,255,255,.9));transform:scale(1)}}
+/* 🖥 modalità postazione */
+#bsPostazione{position:fixed;inset:0;background:#000;z-index:99999;cursor:pointer}
+#bsPostazione .bs-post{position:absolute;display:flex;align-items:center;gap:6px;transition:left 2s,top 2s}
+#bsPostazione .bs-post-led{width:6px;height:6px;border-radius:50%;background:var(--ok);box-shadow:0 0 6px var(--ok);animation:bsLed 2.4s ease-in-out infinite}
+#bsPostazione .bs-post-t{font-size:10px;color:var(--okv);opacity:.35;letter-spacing:.5px;white-space:nowrap}

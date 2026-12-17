@@ -122,6 +122,7 @@ public class AitolNativo extends Plugin {
     @PluginMethod
     public void aggiornaServizio(PluginCall call) {
         ServizioBot.testo = call.getString("testo", "");
+        if (Boolean.TRUE.equals(call.getBoolean("giroOk", false))) { ServizioBot.ultimoGiroOk = System.currentTimeMillis(); ServizioBot.allarmeGiri = false; }
         Integer sec = call.getInt("periodoSec");
         if (sec != null) ServizioBot.periodoMs = Math.max(10, Math.min(300, sec)) * 1000L;
         ServizioBot s = ServizioBot.attivo;
@@ -141,6 +142,21 @@ public class AitolNativo extends Plugin {
             ctx().startActivity(i);
         }
         call.resolve();
+    }
+
+    // ---------- 🖥 modalità postazione: schermo sempre acceso al minimo della luminosità ----------
+    @PluginMethod
+    public void postazione(PluginCall call) {
+        final boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        if (getActivity() == null) { call.reject("schermo non disponibile"); return; }
+        getActivity().runOnUiThread(() -> {
+            android.view.Window w = getActivity().getWindow();
+            android.view.WindowManager.LayoutParams lp = w.getAttributes();
+            if (on) { w.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); lp.screenBrightness = 0.01f; }
+            else { w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); lp.screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE; }
+            w.setAttributes(lp);
+            call.resolve();
+        });
     }
 
     // ---------- notifiche ----------

@@ -101,11 +101,35 @@ async function diagnosiSottofondo(rientro) {
   infoPrima = Object.assign({t: Date.now(), giri: +(localStorage.getItem('aitol_giriFatti') || 0)}, inf);
 }
 document.addEventListener('visibilitychange', () => diagnosiSottofondo(document.visibilityState === 'visible'));
-function statoServizio() {
+// ⏰ ALLARMI: notifica del telefono (anche con le notifiche normali spente), al massimo una volta ogni 6 ore per tipo.
+// «bot fermo da 1 ora» lo controlla la parte Android (la pagina in quel caso è bloccata e non potrebbe avvisare).
+const allarmeT = {}, senzaProt = {}; let solT = 0;
+function allarme(k, testo) {
+  const t = Date.now(); if (allarmeT[k] && t - allarmeT[k] < 6 * 3600e3) return; allarmeT[k] = t;
+  A.ctx.log(null, testo, 'avviso');
+  if (BS.nativo.presente()) BS.nativo.notifica('AITOL ⚠ allarme', testo.replace(/^⏰ /, '')).catch(() => {});
+}
+async function allarmi() {
+  const S = A.S, now = Date.now(), reali = S.bots.filter(b => b.modo === 'reale');
+  if (!reali.length) return;
+  const visti = new Set();
+  if (S.impostazioni.reale.protezioneJup) reali.forEach(b => b.posizioni.forEach(p => {
+    visti.add(p.id); const ok = p.prot && p.prot.stato === 'attiva';
+    if (ok) { delete senzaProt[p.id]; return; }
+    senzaProt[p.id] = senzaProt[p.id] || now;
+    if (now - senzaProt[p.id] > 15 * 60e3 && !(allarmeT['p' + p.id] && now - allarmeT['p' + p.id] < 6 * 3600e3)) allarme('p' + p.id, '⏰ ' + b.nome + ' · ' + p.nome + ': posizione REALE senza protezione Jupiter da ' + Math.round((now - senzaProt[p.id]) / 60e3) + ' min' + (p.prot && p.prot.motivo ? ' (' + p.prot.motivo + ')' : '') + ' · lo stop lo controlla solo l\'app');
+  }));
+  Object.keys(senzaProt).forEach(k => { if (!visti.has(+k)) delete senzaProt[k]; });
+  const bl = BS.wallet.salvato(storage);
+  if (bl && now - solT > 30 * 60e3) { solT = now;
+    try { const sol = Number(await rpc.saldoSol(bl.pub)) / 1e9, ris = S.impostazioni.reale.riservaSol;
+      if (sol < ris * 2) allarme('sol', '⏰ SOL per le commissioni quasi finiti: ' + sol.toFixed(4) + ' SOL (riserva ' + ris + ')' + (sol < ris ? ' · il bot NON compra più' : '') + ' · deposita un po\' di SOL'); } catch (e) {} }
+}
+function statoServizio(giroOk) {
   if (!BS.nativo.presente() || !A.S.impostazioni.telefono.sottofondo) return;
   const B = A.S.bots, acc = B.filter(b => b.acceso).length, ap = B.reduce((a, b) => a + b.posizioni.length, 0), re = B.some(b => b.modo === 'reale');
   const t = 'ultimo giro ' + new Date().toLocaleTimeString('it-IT', {hour: '2-digit', minute: '2-digit'}) + ' · ' + acc + ' bot accesi · ' + ap + ' posizioni aperte' + (re ? (A.wallet ? ' · wallet sbloccato' : ' · 🔐 wallet BLOCCATO') : '');
-  BS.nativo.aggiornaServizio(t, A.S.impostazioni.cicloSec).catch(() => {});
+  BS.nativo.aggiornaServizio(t, A.S.impostazioni.cicloSec, giroOk).catch(() => {});
 }
 async function sbloccoKeystore() {
   const bl = BS.wallet.salvato(storage); if (!BS.nativo.presente() || !A.S.impostazioni.reale.keystore || !bl || A.wallet) return;
@@ -119,11 +143,11 @@ async function sbloccoKeystore() {
 A.salva = () => A.ctx.salva();
 // MAI DUE GIRI INSIEME: un giro bloccato oltre 3 minuti viene INTERROTTO (tutte le sue richieste in sospeso si annullano subito)
 // e il successivo parte solo quando quello vecchio è davvero finito. Se dopo altri 3 minuti non è ancora finito, sblocco comunque.
-let interrotto = false;
+let interrotto = false, gen = 0;   // gen: numero del giro attuale; un giro abbandonato non tocca più niente quando finalmente finisce
 function controllaBloccato() {
   if (!occupato) return; const d = Date.now() - giroInizio;
   if (d > 180e3 && !interrotto && BS.u.giro.c) { interrotto = true; BS.u.giro.c.abort(); A.ctx.log(null, '⚠️ giro bloccato da oltre 3 minuti (rete che non risponde): lo interrompo', 'avviso'); }
-  else if (d > 360e3) { occupato = false; A.ctx.log(null, '⚠️ il giro interrotto non si è chiuso: lo abbandono', 'avviso'); }
+  else if (d > 360e3) { gen++; occupato = false; BS.u.giro.c = null; A.ctx.log(null, '⚠️ il giro interrotto non si è chiuso: lo abbandono (si fermerà da solo appena la rete risponde, senza comprare né vendere)', 'avviso'); }
 }
 setInterval(controllaBloccato, 30e3);
 // prova veloce della rete a inizio giro: se non risponde né Binance né Jupiter, salto il giro con UNA sola riga (niente fonti rosse)
@@ -138,7 +162,7 @@ async function reteOk() {
 }
 A.giroOra = async function () {
   controllaBloccato();
-  if (occupato) return; occupato = true; giroInizio = Date.now(); interrotto = false; BS.u.giro.c = new AbortController();
+  if (occupato) return; occupato = true; giroInizio = Date.now(); interrotto = false; BS.u.giro.c = new AbortController(); const mio = ++gen;
   let esito = 'ok', rete = null;
   try {
     if (!(await reteOk())) { esito = 'saltato'; try { if (BS.nativo.presente()) rete = (await BS.nativo.info()).rete || null; } catch (e) {} return; }
@@ -148,11 +172,12 @@ A.giroOra = async function () {
     await BS.universi.aggiorna(A.ctx, A.deps).catch(e => A.ctx.erroreRete('universi', e));
   }
   catch (e) { A.ctx.log(null, '❌ errore: ' + (e && e.message || e), 'avviso'); }
-  finally { if (interrotto) esito = 'interrotto'; BS.u.giro.c = null;
+  finally { if (mio !== gen) return;   // giro abbandonato: quello nuovo è già partito, non tocco il suo stato
+    if (interrotto) esito = 'interrotto'; BS.u.giro.c = null;
     try { BS.diagnosi.segnaGiro(A.S, {t: Date.now(), ms: Date.now() - giroInizio, esito, dietro: document.visibilityState !== 'visible', rete}); } catch (e) {}
     if (esito === 'saltato') { occupato = false; ultimoGiroT = Date.now(); UI.aggiorna(); return; }
     try { localStorage.setItem('aitol_giriFatti', String(+(localStorage.getItem('aitol_giriFatti') || 0) + 1)); localStorage.setItem('aitol_giroDurata', String(Date.now() - giroInizio)); } catch (e) {}
-    occupato = false; ultimoGiroT = Date.now(); statoServizio(); UI.aggiorna(); if (UI.radarCampiona) UI.radarCampiona().then(() => {}, () => {}); }
+    occupato = false; ultimoGiroT = Date.now(); statoServizio(esito === 'ok'); if (esito === 'ok') allarmi().catch(() => {}); UI.aggiorna(); if (UI.radarCampiona) UI.radarCampiona().then(() => {}, () => {}); }
 };
 A.riavviaTimer = () => { clearInterval(A.timer); A.timer = setInterval(A.giroOra, A.S.impostazioni.cicloSec * 1000); };
 A.sostituisci = S => { A.S = S; collega(); A.salva(); UI.render(); A.giroOra(); };

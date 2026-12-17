@@ -564,7 +564,7 @@ P.push(
     b.universo.top200 = true; await BS.universi.aggiorna(ctx, {fonte: {elencoSimboli: async () => binance}, tok: {}});
     atteso(b.universo.lista.length > 150, 'con 101–200 la lista doveva crescere: ' + b.universo.lista.length);
     const eco = BS.UNIVERSI.eco.lista.map(x => x.nome);
-    atteso(['PUMP', 'TRUMP', 'PENGU', 'RENDER', 'GRASS'].every(n => eco.includes(n)) && BS.UNIVERSI.eco.lista.filter(x => String(x.sym).startsWith('sol:')).every(x => x.mint && x.dec), 'nuovi token Solana mancanti nell\'ecosistema');
+    atteso(['PUMP', 'TRUMP', 'PENGU', 'RENDER'].every(n => eco.includes(n)) && !eco.includes('GRASS') && BS.UNIVERSI.eco.lista.filter(x => String(x.sym).startsWith('sol:')).every(x => x.mint && x.dec), 'nuovi token Solana mancanti nell\'ecosistema');
     return 'Top 100: ' + L.length + ' · Top 200: ' + b.universo.lista.length + ' · ecosistema ' + eco.length + ' token';
   }}
 ,
@@ -695,6 +695,69 @@ P.push(
       atteso(pos.prot.stato === 'attiva' && pos.prot.id === id9 && Object.keys(ord).length === n9 + 1, '9 ordine ripreso male dopo un arresto a metà');
     } finally { BS.reale.controlla = c0; BS.reale.firma = f0; }
     return 'attiva · stop segue · uscita bot · eseguita da Jupiter · scadenza · quantità · errore rimanda · sotto 10 $ · ripresa';
+  }}
+,
+  {nome: '⏱ Giro abbandonato: quando si risveglia NON vende e NON compra (mai due giri che agiscono insieme)', async fn() {
+    const {S, ctx, F} = BS.prove.ambiente({prezzi: {SOLUSDT: 90}}), b = BS.prove.bot(S), H = 3600e3;
+    BS.prove.posizione(S, b, {stop: 97});
+    const p0 = ctx.fonte.prezzi, C = new AbortController(); BS.u.giro.c = C;
+    ctx.fonte.prezzi = async x => { C.abort(); return p0(x); };   // la rete «si sblocca» dopo che il giro è stato abbandonato
+    let errore = ''; try { await BS.motore.giro(ctx); } catch (e) { errore = e.message; } finally { BS.u.giro.c = null; }
+    atteso(/interrotto/.test(errore) && b.posizioni.length === 1 && !S.log.some(l => /venduto/.test(l.testo)), 'il giro abbandonato ha agito: ' + errore);
+    ctx.fonte.prezzi = p0; await BS.motore.giro(ctx);
+    atteso(!b.posizioni.length, 'il giro nuovo doveva vendere');
+    return 'abbandonato: nessuna azione · nuovo: vende';
+  }},
+  {nome: '🧩 Giro a pezzi: posizioni sempre, segnali a turno con ripresa, prima le strategie veloci', async fn() {
+    const H = 3600e3, c = BS.prove.serie(260, 5), cand = {AUSDT: c, BUSDT: c, CUSDT: c, DUSDT: c};
+    const {S, ctx, F} = BS.prove.ambiente({candele: cand, prezzi: {AUSDT: 50, BUSDT: 1, CUSDT: 1, DUSDT: 1}, t: 260 * H + 5000});
+    const lento = BS.prove.bot(S, {nome: 'lento', strategia: 'trend', tf: '1h', lista: ['BUSDT', 'CUSDT', 'DUSDT']});
+    const vel = BS.prove.bot(S, {nome: 'veloce', strategia: 'capitolazione', tf: '1h', lista: ['AUSDT']});
+    lento.soldi.frenoUsd = 1e9; BS.prove.posizione(S, lento, {sym: 'AUSDT', nome: 'A', stop: 60, entry: 70, costo: 70, high: 70, lastCandleT: 259 * H});
+    ctx.budgetSegnaliMs = -1;   // tempo dei segnali già finito: ogni bot guarda UNA crypto per giro
+    const visti = [], c0 = ctx.fonte.candele; ctx.fonte.candele = async (sym, tf, n) => { visti.push(sym); return c0(sym, tf, n); };
+    await BS.motore.giro(ctx);
+    atteso(!lento.posizioni.length, 'la posizione sotto lo stop doveva essere venduta anche con il tempo finito');
+    const seg = visti.filter((x, k) => k > 0 || x !== 'AUSDT');
+    atteso(visti.indexOf('AUSDT', 1) < visti.indexOf('BUSDT') || (visti.indexOf('AUSDT') >= 0 && visti.indexOf('AUSDT') < visti.indexOf('BUSDT')), 'il bot veloce doveva cercare per primo: ' + visti.join(','));
+    atteso(!visti.includes('CUSDT') && lento._cur === 1, 'doveva fermarsi dopo una crypto e riprendere dalla seconda: ' + visti.join(',') + ' cur ' + lento._cur);
+    visti.length = 0; await BS.motore.giro(ctx); atteso(visti.includes('CUSDT') && !visti.includes('DUSDT') && lento._cur === 2, 'secondo giro: doveva guardare C: ' + visti.join(','));
+    visti.length = 0; await BS.motore.giro(ctx); atteso(visti.includes('DUSDT') && lento._cur === 0, 'terzo giro: doveva guardare D e ricominciare');
+    delete ctx.budgetSegnaliMs; lento._cur = 0; lento.ultimaCandela = {}; visti.length = 0; await BS.motore.giro(ctx);
+    atteso(['BUSDT', 'CUSDT', 'DUSDT'].every(x => visti.includes(x)), 'con tempo sufficiente doveva guardare tutte le crypto in un giro');
+    return 'posizioni sempre · 1 crypto per giro con ripresa · veloce prima · tutto se c\'è tempo';
+  }},
+  {nome: '🛑 Prezzo d\'ingresso diverso: lo stop del segnale NON si allarga', async fn() {
+    const {S, ctx} = BS.prove.ambiente({prezzi: {SOLUSDT: 100}}), b = BS.prove.bot(S);
+    await BS.ordini.esegui(ctx, b, {lato: 'COMPRA', sym: 'SOLUSDT', importo: 50, prezzoRif: 100, motivo: 'prova'},
+      {sig: {livelli: {tipo: 'prezzo', stop: 98.5, obiettivo: 101.5}, rrMin: 2}, atr: 1, tf: '1h', strategia: 'rimbalzo', stopPrevisto: 98.5, obiettivoPrevisto: 101.5});
+    const p = b.posizioni[0];
+    atteso(p && Math.abs(p.stop - 98.5) < 1e-9 && Math.abs(p.obiettivo - 101.5) < 1e-9, 'stop allargato: ' + (p && p.stop));
+    return 'stop ' + p.stop + ' (prima sarebbe stato 97)';
+  }},
+  {nome: '🛡 Bot reale: posizione portata a 10,5 $ per la protezione Jupiter solo se l\'importo pieno lo consentiva, altrimenti salto', async fn() {
+    const imp = []; const reale = {reale: true, preflight: async () => '', verifica: async () => ({stato: 'incerto'}),
+      invia: async r => { imp.push(r.importo); return {stato: 'confermato', firma: 'f', fill: {costo: r.importo, qty: r.importo / 100, qtyRaw: String(Math.round(r.importo * 1e4)), prezzo: 100}}; }};
+    const {S, ctx} = BS.prove.ambiente({esecutori: {reale}, prezzi: {SOLUSDT: 100}}), b = BS.prove.bot(S); b.modo = 'reale'; b.soldi.budget = 100;
+    S.impostazioni.reale.protezioneJup = true; S.mercato.btcRibasso = true;
+    b.smart = Object.assign(b.smart || {}, {attivo: true, rischioPct: 0, mercatoPct: 71, gruppoMax: 0, impattoPct: 0, frenoGiornoPct: 0});
+    const d = {sym: 'SOLUSDT', nome: 'SOL', tf: '1h', sig: {livelli: {tipo: 'prezzo', stop: 97, obiettivo: 106}}, atr: 1, motivo: 'prova'};
+    b.soldi.importo = 30; await BS.motore.compra(ctx, b, d, 100);
+    atteso(imp.length === 1 && Math.abs(imp[0] - 10.5) < 1e-6 && S.log.some(l => /alzato a 10,5/.test(l.testo)), '30 $ −71% doveva diventare 10,5 $: ' + imp.join(','));
+    b.posizioni = []; b.soldi.importo = 5; await BS.motore.compra(ctx, b, d, 100);
+    atteso(imp.length === 1 && S.log.some(l => /minimi della protezione Jupiter/.test(l.testo)), 'con 5 $ doveva saltare');
+    S.impostazioni.reale.protezioneJup = false; await BS.motore.compra(ctx, b, d, 100);
+    atteso(imp.length === 2, 'con la protezione spenta compra anche sotto 10 $');
+    return '30 $→8,7 $ alzato a 10,5 $ · 5 $ saltato · protezione spenta: compra';
+  }},
+  {nome: '⏸ Candele ferme da oltre un mese: pausa di 30 giorni per tutti i bot (una riga sola)', async fn() {
+    const H = 3600e3, c = BS.prove.serie(200, 2);
+    const {S, ctx, F} = BS.prove.ambiente({candele: {XMRUSDT: c}, prezzi: {}, t: (200 + 40 * 24) * H});
+    const a = BS.prove.bot(S, {lista: ['XMRUSDT']}), b2 = BS.prove.bot(S, {lista: ['XMRUSDT']});
+    let n = 0; const c0 = ctx.fonte.candele; ctx.fonte.candele = async (...x) => { n++; return c0(...x); };
+    await BS.motore.giro(ctx); await BS.motore.giro(ctx);
+    atteso(S.fermeLunghe && S.fermeLunghe.XMRUSDT > F.t && n === 1 && S.log.filter(l => /30 giorni/.test(l.testo)).length === 1, 'pausa lunga non applicata: richieste ' + n);
+    return 'una richiesta, una riga, 30 giorni';
   }}
 );
 })(globalThis.BS = globalThis.BS || {});

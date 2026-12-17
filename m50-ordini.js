@@ -105,8 +105,10 @@ function apriPosizione(ctx, bot, ord, fill, firma) {
   const Uo = p.U || U;   // 🦎 uscite dell'animale scelto per questa posizione
   let lv = BS.uscite.livelliIniziali(Uo, p.sig, fill.prezzo, p.atr);
   if (!lv) {   // il prezzo ottenuto ha reso incoerenti i livelli: la posizione esiste comunque e va protetta
-    lv = {stop: Math.min(p.stopPrevisto || Infinity, fill.prezzo * (1 - (Uo.stop.pct || 3) / 100)), obiettivo: Math.max(p.obiettivoPrevisto || 0, fill.prezzo * (1 + (Uo.obiettivo.pct || 4) / 100))};
-    ctx.log(bot, '⚠️ ' + ord.nome + ': prezzo ottenuto lontano dal previsto, stop/obiettivo ricalcolati in %', 'avviso');
+    // lo stop NON si allarga mai: tengo quello del segnale (es. sotto il supporto) e accetto un rischio/rendimento un po' più basso
+    const fp = fill.prezzo, sOk = p.stopPrevisto > 0 && p.stopPrevisto < fp, oOk = p.obiettivoPrevisto > fp;
+    lv = {stop: sOk ? p.stopPrevisto : fp * (1 - (Uo.stop.pct || 3) / 100), obiettivo: oOk ? p.obiettivoPrevisto : fp * (1 + (Uo.obiettivo.pct || 4) / 100)};
+    ctx.log(bot, '⚠️ ' + ord.nome + ': prezzo d\'ingresso ' + u.prezzo(fp) + ' diverso dal previsto: ' + (sOk ? 'tengo lo stop del segnale' : 'stop ricalcolato in %') + ' · rischio/rendimento ' + ((lv.obiettivo - fp) / (fp - lv.stop)).toFixed(1).replace('.', ','), 'avviso');
   }
   const pos = {id: ctx.S.seq++, sym: ord.sym, nome: ord.nome, mint: p.mint || null, dec: ord.dec, qtyRaw: fill.qtyRaw || null, tf: ord.tf || bot.tf, strategia: p.strategia || bot.strategia, via: bot.strategia === 'opportunista' ? 'opportunista' : null, qty: fill.qty, entry: fill.prezzo, costo: fill.costo,
     t: ctx.ora(), tCandela: p.tCandela, lastCandleT: p.tCandela, stop: lv.stop, stop0: lv.stop, obiettivo: lv.obiettivo, high: fill.prezzo, candele: 0,

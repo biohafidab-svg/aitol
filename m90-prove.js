@@ -302,5 +302,5 @@ async function esegui(suRiga) {
   }
   return out;
 }
-BS.prove = {ELENCO: PROVE, esegui, serie, ambiente, bot, piatte};
+BS.prove = {ELENCO: PROVE, esegui, serie, ambiente, bot, piatte, posizione};
 })(globalThis.BS = globalThis.BS || {});
