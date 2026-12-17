@@ -13,12 +13,18 @@ BS.LIVELLI = {
 // Universi. Candele e prezzi da Binance quando la crypto c'è; mint e decimali servono al REALE (si compra solo tramite indirizzo).
 // meme / auto / nate: crypto solo-Solana ('sol:<mint>'), liste riempite da Jupiter (m68), candele da GeckoTerminal.
 const c = (sym, mint, dec) => ({sym, nome: u.nome(sym), mint: mint || null, dec: Number.isInteger(dec) ? dec : null});
+const s = (mint, nome, dec) => { BS.nomi = BS.nomi || {}; BS.nomi['sol:' + mint] = nome; return {sym: 'sol:' + mint, nome, mint, dec}; };
 BS.UNIVERSI = {
   eco: {nome: '🌐 Ecosistema Solana', lista: [c('SOLUSDT', 'So11111111111111111111111111111111111111112', 9), c('JUPUSDT', 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN', 6),
     c('RAYUSDT', '4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R', 6), c('PYTHUSDT', 'HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3', 6),
     c('JTOUSDT', 'jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL', 9), c('BONKUSDT', 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263', 5),
-    c('WIFUSDT', 'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm', 6)]},
-  grandi: {nome: '🪙 Grandi', lista: [c('BTCUSDT'), c('ETHUSDT'), c('SOLUSDT', 'So11111111111111111111111111111111111111112', 9), c('BNBUSDT'), c('XRPUSDT'), c('ADAUSDT'), c('DOGEUSDT'), c('LINKUSDT')]},
+    c('WIFUSDT', 'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm', 6),
+    // token di Solana anche su Binance (le candele arrivano da Binance se la coppia c'è e il prezzo coincide; altrimenti esclusi con una riga nel log)
+    s('pumpCmXqMfrsAkQ5r49WJJnRayYRqmXz6ae8H7H9Dfn', 'PUMP', 6), s('6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN', 'TRUMP', 6),
+    s('2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv', 'PENGU', 6), s('rndrizKT3MK1iimdxRdWabcF7Zg7AR5T4nud4EkHBof', 'RENDER', 8),
+    s('Grass7B4RdKfBCjTKgSqnXkqjwiGvQyFbuSCUJr3XXjs', 'GRASS', 9)]},
+  // 🏆 Top 100 (o 200): lista aggiornata ogni giorno dalla classifica per capitalizzazione (m68); questa è solo la riserva
+  grandi: {nome: '🏆 Top 100', top: true, lista: [c('BTCUSDT'), c('ETHUSDT'), c('SOLUSDT', 'So11111111111111111111111111111111111111112', 9), c('BNBUSDT'), c('XRPUSDT'), c('ADAUSDT'), c('DOGEUSDT'), c('LINKUSDT')]},
   mia: {nome: '📋 Mia lista', lista: []},
   meme: {nome: '🐸 Meme affermate', lista: [], dex: true},
   auto: {nome: '🤖 Automatico', lista: [], dex: true},

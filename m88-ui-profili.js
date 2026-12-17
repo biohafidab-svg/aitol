@@ -157,3 +157,21 @@ Object.assign(UI.azioni, {
 });
 BS.uiProfili = {DIS, esagono, disegno, etichette};
 })(globalThis.BS = globalThis.BS || {});
+// ---------- animale accanto al nome del bot (LED bianco): respira, lampeggia quando compra o vende, si ridisegna quando cambia ----------
+(function (BS) {
+const UI = BS.ui, P = BS.profili, X = BS.uiProfili;
+UI.V.opVisti = UI.V.opVisti || {};
+const mini = (id, agi, cls) => '<svg class="bs-mini' + (cls || '') + '" viewBox="0 0 100 100" style="--agi:' + agi.toFixed(2) + '">' + (X.DIS[id] || '') + '</svg>';
+UI.aniTitolo = b => {
+  const pr = b.profilo; if (!pr) return '';
+  const nOp = (b.nOp || 0) + b.posizioni.length, prima = UI.V.opVisti[b.id]; UI.V.opVisti[b.id] = nOp;
+  const lampo = prima != null && nOp !== prima ? ' lampo' : '', nuovo = UI.V.disegna && UI.V.disegna.b === b.id && Date.now() - UI.V.disegna.t < 1500 ? ' nuovo' : '';
+  if (pr.tipo === 'camaleonte') {
+    const ult = b.posizioni.filter(p => p.animale).slice(-1)[0];
+    return '<span class="bs-tani">' + mini('camaleonte', 0.5, lampo + nuovo) + (ult ? '<i>→</i>' + mini(ult.animale, 0.5, lampo) : '') + '<em>' + (ult ? P.ANIMALI[ult.animale].nome : 'CAMALEONTE') + '</em></span>';
+  }
+  const v = P.vicino(pr.m), id = pr.animale && !v.ritoccato ? pr.animale : v.id, ed = v.ritoccato || P.personalizzato(b) || pr.mano;
+  const agi = Math.max(0, Math.min(1, (pr.m[0] + (100 - pr.m[5]) + pr.m[3] + (100 - pr.m[2])) / 400));
+  return '<span class="bs-tani">' + mini(id, agi, lampo + nuovo) + '<em>' + P.ANIMALI[id].nome + (ed ? ' ✎' : '') + '</em></span>';
+};
+})(globalThis.BS = globalThis.BS || {});

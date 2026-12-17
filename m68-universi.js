@@ -39,8 +39,39 @@ function sostituisciLista(ctx, bot, nuove) {
   if (entra.length || esce.length) ctx.log(bot, '🔄 lista aggiornata' + (entra.length ? ' · entrano: ' + entra.join(', ') : '') + (esce.length ? ' · escono: ' + esce.join(', ') : ''), 'info');
 }
 // un passo di aggiornamento per giro (le fonti hanno limiti di richieste): deps = {tok, jup, rpc}
+// 🏆 TOP 100 / 200 per capitalizzazione: classifica di CoinGecko una volta al giorno (riserva: lista fissa), tenute solo le crypto
+// con coppia USDT su Binance (candele), senza stablecoin, azioni tokenizzate e copie «wrapped»/in staking
+const RISERVA = {top100: ['BTC', 'ETH', 'XRP', 'BNB', 'SOL', 'DOGE', 'ADA', 'TRX', 'LINK', 'AVAX', 'SUI', 'XLM', 'BCH', 'HBAR', 'TON', 'LTC', 'SHIB', 'DOT', 'UNI', 'AAVE', 'PEPE', 'NEAR', 'ENA', 'ONDO', 'WLD', 'ICP', 'ETC', 'POL', 'ARB', 'ATOM', 'RENDER', 'INJ', 'KAS', 'CAKE', 'JUP', 'ASTER', 'ZRO', 'PUMP', 'MORPHO', 'NEXO', 'JST', 'SKY', 'HYPE', 'CRO', 'LIT', 'VVV', 'BDX', 'CC', 'NIGHT', 'RAIN', 'WBT', 'BTW', 'M', 'MNT', 'LEO', 'BGB', 'GT', 'HTX', 'PI', 'XMR', 'XDC', 'JLP', 'PIEVERSE'], top200: ['TIA', 'AR', 'PYTH', 'LUNC', 'DASH', 'LDO', 'ETHFI', 'FLOKI', 'BONK', 'RAY', 'VIRTUAL', 'GNO', 'FLR', 'DCR', 'HASH', 'STRK', 'KITE', 'BSV', 'OP', 'SPX', 'ZBCN', 'XPL', 'NFT', 'CFX', 'GRASS', 'TRUMP', 'BEAM', 'BP', 'VSN', 'SOON', 'ENS', 'FIL', 'KAIA', 'APT', 'SHFL', 'STX', 'PENGU', 'FET', 'XTZ', 'SENT', 'KCS', 'CRV', 'BTT', 'SEI', 'MON', 'TEL', 'QRL', 'JASMY', 'PENDLE', 'GRT', 'IOTA', 'WLFI', 'VET', 'FF']};
+const COPIE = /^(WBTC|WETH|STETH|WSTETH|WEETH|CBBTC|WBETH|RETH|METH|EZETH|BSOL|JITOSOL|MSOL|BNSOL|SOLVBTC|LBTC|CLBTC|TBTC|FBTC|BTCB|SUSDE|SUSDS|BUIDL|USYC|XAUT|PAXG)$/;
+async function aggiornaTop(ctx, deps, now) {
+  const S = ctx.S, T = S.topCache; if (T && now - T.t < 24 * 3600e3 && T.voci && T.voci.length) return T;
+  let cl = null, fonte = 'CoinGecko';
+  try { const r = await fetch('https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1', {signal: u.segnale(15000)});
+    if (r.ok) { const j = await r.json(); if (Array.isArray(j) && j.length > 150) cl = j.map((x, i) => ({sim: String(x.symbol || '').toUpperCase(), nome: x.name, prezzo: x.current_price, rank: x.market_cap_rank || i + 1})); } } catch (e) { /* uso la riserva */ }
+  if (!cl) { fonte = 'lista di riserva'; cl = RISERVA.top100.map((s, i) => ({sim: s, rank: i + 1})).concat(RISERVA.top200.map((s, i) => ({sim: s, rank: 101 + i}))); }
+  const per = new Set((await deps.fonte.elencoSimboli()).map(x => x.nome)), visti = new Set(), voci = [];
+  for (const c of cl) { if (!c.sim || visti.has(c.sim)) continue; visti.add(c.sim);
+    if (COPIE.test(c.sim) || stabile({simbolo: c.sim, nome: c.nome, prezzo: c.prezzo}) || BS.dex.tokenizzata({simbolo: c.sim, nome: c.nome}) || !per.has(c.sim)) continue;
+    voci.push({sym: c.sim + 'USDT', nome: c.sim, rank: c.rank}); }
+  S.topCache = {t: now, fonte, voci};
+  ctx.log(null, '🏆 classifica aggiornata (' + fonte + '): ' + voci.filter(v => v.rank <= 100).length + ' crypto analizzabili nella Top 100, ' + voci.filter(v => v.rank > 100 && v.rank <= 200).length + ' tra 101 e 200 (le altre non hanno la coppia su Binance o non sono crypto)', 'info');
+  return S.topCache;
+}
 async function aggiorna(ctx, deps) {
   const S = ctx.S, now = ctx.ora(); S.semafori = S.semafori || {};
+  const tops = S.bots.filter(b => b.universo.tipo === 'grandi');
+  if (tops.length && deps.fonte) {
+    try {
+      const T = await aggiornaTop(ctx, deps, now);
+      for (const b of tops) {
+        const n = b.universo.top200 ? 200 : 100; if (b.universo.topT === T.t && b.universo.topN === n) continue;
+        const L = T.voci.filter(v => v.rank <= n).map(v => v.sym === 'SOLUSDT' ? Object.assign({}, v, {mint: 'So11111111111111111111111111111111111111112', dec: 9}) : Object.assign({}, v, {mint: null, dec: null}));
+        b.universo.posizioniSym = null; const tieni = b.universo.lista.filter(x => b.posizioni.some(p => p.sym === x.sym) && !L.some(y => y.sym === x.sym));
+        b.universo.lista = L.concat(tieni).map(({rank, ...x}) => x); b.universo.topT = T.t; b.universo.topN = n;
+        ctx.log(b, '🏆 ' + (n === 200 ? 'Top 200' : 'Top 100') + ': ' + L.length + ' crypto analizzabili', 'info'); ctx.salva();
+      }
+    } catch (e) { ctx.erroreRete && ctx.erroreRete('classifica Top 100', e); }
+  }
   for (const b of S.bots) {
     const tipo = b.universo.tipo; if (tipo !== 'auto' && tipo !== 'nate') continue;
     if (b.universo.aggiornato && now - b.universo.aggiornato < OGNI[tipo]) continue;

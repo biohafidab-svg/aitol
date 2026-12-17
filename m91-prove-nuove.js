@@ -549,5 +549,22 @@ P.push(
     atteso(S.log.some(l => /importo troppo piccolo dopo le riduzioni/.test(l.testo)), 'messaggio sull\'importo troppo piccolo mancante');
     return 'orizzonte · Tartaruga compra la Capitolazione chiara · riduzioni spiegate';
   }}
+,
+  {nome: '🏆 Top 100 / 200: classifica filtrata (solo coppie Binance, niente stablecoin, tokenizzate o copie); riserva se CoinGecko non risponde; Ecosistema Solana con i nuovi token', async fn() {
+    const {S, ctx} = BS.prove.ambiente(), b = BS.prove.bot(S, {strategia: 'trend', tf: '1h'}); b.universo.tipo = 'grandi';
+    const cl = [{symbol: 'btc', name: 'Bitcoin'}, {symbol: 'usdt', name: 'Tether', current_price: 1}, {symbol: 'wbtc', name: 'Wrapped BTC'}, {symbol: 'leo', name: 'LEO'}, {symbol: 'nvdax', name: 'NVIDIA xStock'}, {symbol: 'sol', name: 'Solana'}]
+      .concat(Array.from({length: 200}, (_, k) => ({symbol: 'c' + k, name: 'C' + k})));
+    const binance = ['BTC', 'SOL', 'WBTC', 'NVDAX'].concat(Array.from({length: 200}, (_, k) => 'C' + k)).map(n => ({nome: n, sym: n + 'USDT', prezzo: 1}));
+    const f0 = globalThis.fetch; globalThis.fetch = async () => ({ok: true, json: async () => cl.map((x, k) => Object.assign({market_cap_rank: k + 1}, x))});
+    try { await BS.universi.aggiorna(ctx, {fonte: {elencoSimboli: async () => binance}, tok: {}}); } finally { globalThis.fetch = f0; }
+    const L = b.universo.lista.map(x => x.nome);
+    atteso(L.includes('BTC') && L.includes('SOL') && !L.includes('USDT') && !L.includes('WBTC') && !L.includes('LEO') && !L.includes('NVDAX'), 'filtri della Top sbagliati: ' + L.slice(0, 8));
+    atteso(L.length === 96 && b.universo.lista.find(x => x.sym === 'SOLUSDT').mint, 'Top 100 sbagliata: ' + L.length);
+    b.universo.top200 = true; await BS.universi.aggiorna(ctx, {fonte: {elencoSimboli: async () => binance}, tok: {}});
+    atteso(b.universo.lista.length > 150, 'con 101–200 la lista doveva crescere: ' + b.universo.lista.length);
+    const eco = BS.UNIVERSI.eco.lista.map(x => x.nome);
+    atteso(['PUMP', 'TRUMP', 'PENGU', 'RENDER', 'GRASS'].every(n => eco.includes(n)) && BS.UNIVERSI.eco.lista.filter(x => String(x.sym).startsWith('sol:')).every(x => x.mint && x.dec), 'nuovi token Solana mancanti nell\'ecosistema');
+    return 'Top 100: ' + L.length + ' · Top 200: ' + b.universo.lista.length + ' · ecosistema ' + eco.length + ' token';
+  }}
 );
 })(globalThis.BS = globalThis.BS || {});

@@ -238,6 +238,7 @@ async function giroBot(ctx, bot, prezzi, pausa, assente) {
     let meglio = null;
     for (const tf of TFS) {   // 🧭 Opportunista: guarda tutti i timeframe accesi e tiene il segnale migliore (una posizione per crypto)
       if (String(sym).startsWith('sol:') && !BS.dex.binanceDi(it.mint) && !BS.dex.DEX_TF[tf]) { logUnaVolta(ctx, bot, 'gt' + tf, '⏭ ' + tf + ' non disponibile per le nuove nate (GeckoTerminal)', 'info'); continue; }
+      if ((bot.ultimaCandela[opp ? sym + '|' + tf : sym] || 0) >= ultimaChiusaAttesa(tf, now)) continue;   // candela già valutata: non riscarico (liste lunghe come la Top 200)
       const c = await candele(sym, tf, lungo ? 400 : undefined); if (!c || c.length < 60) continue;
       if (lungo && c.length < 365) { logUnaVolta(ctx, bot, 'lst' + sym, '⏭ ' + it.nome + ': meno di un anno di storia, il Rimbalzo lungo la salta', 'info'); continue; }
       const last = c[c.length - 1]; if (last.t < ultimaChiusaAttesa(tf, now)) continue;   // dati non aggiornati: niente segnali

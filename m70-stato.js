@@ -21,6 +21,7 @@ function completa(S) {
   (S.bots || []).forEach(b => (b.posizioni || []).forEach(p => { if (p.obCorretto) return; p.obCorretto = true;
     const r = p.entry - (p.stop0 || p.stop); if (r > 0 && p.obiettivo > p.entry + 2 * r) p.obiettivo = p.entry + 2 * r; }));
   (S.bots || []).forEach(b => { const N = BS.config.nuovoBot(); if (!b.smart) b.smart = N.smart; else Object.keys(N.smart).forEach(k => { if (b.smart[k] === undefined) b.smart[k] = N.smart[k]; }); if (!b.lungo) b.lungo = N.lungo; });
+  (S.bots || []).forEach(b => { if (b.universo && b.universo.tipo === 'eco') BS.UNIVERSI.eco.lista.forEach(x => { if (!b.universo.lista.some(y => y.sym === x.sym)) b.universo.lista.push(Object.assign({}, x)); }); });   // nuovi token Solana dell'ecosistema
   (S.bots || []).forEach(b => { if (b.uscite && b.uscite.trailing && b.uscite.trailing.libero === undefined) b.uscite.trailing.libero = b.modo !== 'reale'; });
   (S.bots || []).forEach(b => { if (b.uscite && b.uscite.prot === undefined) { const N = BS.config.nuovoBot().uscite; b.uscite.prot = b.modo === 'reale' ? 'pct' : 'atr';
       Object.assign(b.uscite.pareggio, {attivaAtr: N.pareggio.attivaAtr}, b.uscite.pareggio); Object.assign(b.uscite.trailing, {attivaAtr: N.trailing.attivaAtr, distAtr: N.trailing.distAtr}, b.uscite.trailing); } });

@@ -104,8 +104,9 @@ UI.render = function () {
   app.classList.add('ar'); app.dataset.ar = UI.V.pag || 'bot';
   app.innerHTML = (UI.V.agg ? '<button class="bs-agg" data-az="aggiorna">⬆ AGGIORNAMENTO ' + h(UI.V.agg.tag) + ' · INSTALLA</button>' : '') + (UI.pagine[UI.V.pag] || UI.pagine.bot)();
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.v === UI.V.pag));
-  UI.statoTop(); window.scrollTo(0, y);
-  UI.dopo.forEach(f => { try { f(); } catch (e) {} });
+  UI.statoTop();
+  UI.dopo.forEach(f => { try { f(); } catch (e) {} });   // prima rimetto i pezzi (es. 🎨 Aspetto), POI la posizione: così la pagina non salta
+  window.scrollTo(0, y);
 };
 UI.statoTop = function () {
   const A = BS.app, S = A.S, el = document.getElementById('statoTop'), dot = document.getElementById('dotBot'); if (!el) return;
@@ -122,7 +123,8 @@ UI.statoTop = function () {
 // ridisegna dopo un giro del motore, ma non mentre si scrive in un campo o c'è una finestra aperta
 UI.aggiorna = function () {
   const a = document.activeElement;
-  if ((a && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) || !document.getElementById('velo').classList.contains('bs-nascosto') || UI.tocco) { UI.statoTop(); return; }
+  // in Impostazioni non ci sono prezzi da aggiornare: la pagina cambia solo quando tocchi tu (niente salti mentre regoli)
+  if ((a && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) || !document.getElementById('velo').classList.contains('bs-nascosto') || UI.tocco || UI.V.pag === 'impostazioni') { UI.statoTop(); return; }
   UI.render();
 };
 
