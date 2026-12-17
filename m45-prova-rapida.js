@@ -22,7 +22,8 @@ function provaRapida(c, o) {
     const A = S.vista(A0, c, i); if (!(A.atr > 0)) continue;
     const sig = S.segnale(o.strategia, A, o.param); if (!sig) continue;
     let j0 = -1, base, soloBasso = false;
-    if (O.tipo === 'mercato') {
+    const tipoO = o.strategia === 'opportunista' && sig.strategia ? (S.ELENCO[sig.strategia] || {}).ordineConsigliato || O.tipo : O.tipo;   // 🧭 ordine consigliato da ogni strategia
+    if (tipoO === 'mercato') {
       j0 = i + 1; const op = c[j0].o, chase = u.num(sig.chase) ? sig.chase : 0.5;
       if (op > A.close + chase * A.atr || op < A.close - 0.5 * A.atr) continue;   // stesso filtro "prezzo scappato" del bot
       base = op;
@@ -44,6 +45,7 @@ function provaRapida(c, o) {
     const fill = base * (1 + slip), lv = BS.uscite.livelliIniziali(U, sig, fill, A.atr); if (!lv) continue;
     const rrM = o.esigenza != null ? BS.profili.rrMin(o.esigenza, sig.strategia || o.strategia) : o.rrMin || 0;   // 🔍 esigenza del profilo (rispetto alla strategia)
     if (rrM > 0 && (lv.obiettivo - fill) / (fill - lv.stop) < rrM * 0.999) continue;
+    if ((fill - lv.stop) / fill < 1.5 * 2 * (fee + slip)) continue;   // stop dentro i costi: come il bot dal vivo
     const ss = sig.strategia || o.strategia, pp = sig.strategia ? S.parametri(ss, (S.mod || {})[ss]) : o.param;   // 🧭 esce con la strategia scelta
     const pos = {entry: fill, stop: lv.stop, obiettivo: lv.obiettivo, high: fill, candele: 0, pareggioFatto: false, trailingAttivo: false, atr0: A.atr, costoPct: 2 * (o.costi.feePct + o.costi.slipPct), maxCandele: sig.maxCandele || 0};
     let ex = null, motivo = '', jx = -1;

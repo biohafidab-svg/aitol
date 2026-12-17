@@ -102,7 +102,10 @@ function regime(A, ribassoBtc) {
   let s = 0, n = 0; for (let k = Math.max(0, i - 100); k < i; k++) if (A0.a[k] > 0 && A0.cl[k] > 0) { s += A0.a[k] / A0.cl[k]; n++; }
   const volRel = n && px > 0 ? (A.atr / px) / (s / n) : 1;
   const a = adx != null ? Math.round(adx) : null, txt = (t) => t + (a != null ? ' (ADX ' + a + ')' : '');
-  if (ribassoBtc || (adx != null && adx >= 25 && !su)) return {id: 'tartaruga', perche: ribassoBtc ? 'BTC in ribasso' : txt('discesa forte')};
+  const forte = adx != null && adx >= 30 && su && px > A.e20[i];
+  if (adx != null && adx >= 25 && !su) return {id: 'tartaruga', perche: txt('discesa forte')};
+  if (ribassoBtc && !forte) return {id: 'tartaruga', perche: 'BTC in ribasso'};
+  if (ribassoBtc && forte) return {id: 'lupo', perche: txt('trend forte nonostante BTC in ribasso')};   // il taglio per il ribasso c'è già nella prudenza
   if (volRel >= 1.8) return {id: 'volpe', perche: 'volatilità ' + volRel.toFixed(1) + '× il normale'};
   if (adx != null && adx >= 30 && su && px > A.e20[i]) return {id: 'aquila', perche: txt('trend forte in salita')};
   if (adx != null && adx >= 20 && su) return {id: 'lupo', perche: txt('salita ordinata')};

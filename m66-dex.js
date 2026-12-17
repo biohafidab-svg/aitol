@@ -20,7 +20,15 @@ const ALIAS = {WBTC: 'BTC', CBBTC: 'BTC', WETH: 'ETH', WSOL: 'SOL'};
 // azioni tokenizzate e quote di società: non sono crypto
 const tokenizzata = t => /^[A-Z]{1,6}x$/.test(String(t.simbolo || '')) || /\b(xstock|tokenized|prestock|pre-ipo)\b/i.test(String(t.nome || '') + ' ' + (t.tags || []).join(' ')) ||
   ['OPENAI', 'ANTHROPIC', 'SPCX', 'SPACEX', 'XAI', 'STRIPE', 'DATABRICKS', 'NEURALINK', 'ANTHRO'].includes(String(t.simbolo || '').toUpperCase());
-function coda(pausaMs) { let ult = 0, cat = Promise.resolve(); return f => (cat = cat.then(async () => { const w = ult + pausaMs - Date.now(); if (w > 0) await u.dorme(w); ult = Date.now(); return f(); })); }
+// coda con pausa tra le richieste. ERRORE CORRETTO (diagnosi 17/12): prima, dopo il primo fallimento la catena restava «rotta»
+// e TUTTE le richieste successive fallivano con lo stesso errore fino al riavvio. Ora ogni richiesta è indipendente.
+// Se il giro viene interrotto, le richieste ancora in coda si fermano subito.
+function coda(pausaMs) {
+  let ult = 0, cat = Promise.resolve();
+  return f => { const p = cat.then(async () => { const w = ult + pausaMs - Date.now(); if (w > 0) await u.dorme(w);
+      const g = u.giro && u.giro.c; if (g && g.signal.aborted) throw new Error('giro interrotto'); ult = Date.now(); return f(); });
+    cat = p.catch(() => {}); return p; };
+}
 
 function creaJupTokens({fetchFn = (...a) => globalThis.fetch(...a), chiave = () => ''} = {}) {
   const q = coda(2100), cache = {};
@@ -111,5 +119,5 @@ function creaFonte({binance, gecko, jup}) {
     }
   };
 }
-BS.dex = {creaJupTokens, creaGecko, creaFonte, GT_TF, DEX_TF, unisci, tokenizzata, binanceDi, MAPPA: {}};
+BS.dex = {coda, creaJupTokens, creaGecko, creaFonte, GT_TF, DEX_TF, unisci, tokenizzata, binanceDi, MAPPA: {}};
 })(globalThis.BS = globalThis.BS || {});

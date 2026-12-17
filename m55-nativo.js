@@ -18,6 +18,7 @@ function daNotificare(testo, tipo, bot, modo) {
   return tipo === 'avviso' && /^(⏳|⚠️|❌|📥|🔴|🛑|⛔|🔐)/u.test(String(testo || ''));
 }
 BS.nativo = {
+  richiesta: o => chiama('richiesta', o),
   presente, chiama, daNotificare,
   info: () => chiama('info'),
   avviaServizio: sec => chiama('avviaServizio', {periodoSec: sec}),

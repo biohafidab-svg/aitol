@@ -18,10 +18,15 @@ function completa(S) {
   if (!Array.isArray(S.impostazioni.strategieSpente)) S.impostazioni.strategieSpente = [];
   if (S.impostazioni.labAuto === undefined) S.impostazioni.labAuto = true;
   // posizioni aperte prima dei limiti: obiettivo al massimo 2 volte il rischio iniziale (non c'è l'ATR salvato)
-  (S.bots || []).forEach(b => (b.posizioni || []).forEach(p => { if (p.obCorretto) return; p.obCorretto = true;
+  (S.bots || []).forEach(b => (b.posizioni || []).forEach(p => { if (p.obCorretto || p.atr0 > 0) return; p.obCorretto = true;   // solo posizioni aperte prima dei limiti (non hanno atr0)
+
     const r = p.entry - (p.stop0 || p.stop); if (r > 0 && p.obiettivo > p.entry + 2 * r) p.obiettivo = p.entry + 2 * r; }));
   (S.bots || []).forEach(b => { const N = BS.config.nuovoBot(); if (!b.smart) b.smart = N.smart; else Object.keys(N.smart).forEach(k => { if (b.smart[k] === undefined) b.smart[k] = N.smart[k]; }); if (!b.lungo) b.lungo = N.lungo; });
-  (S.bots || []).forEach(b => { if (b.universo && b.universo.tipo === 'eco') BS.UNIVERSI.eco.lista.forEach(x => { if (!b.universo.lista.some(y => y.sym === x.sym)) b.universo.lista.push(Object.assign({}, x)); }); });   // nuovi token Solana dell'ecosistema
+  const PUMP_ERR = 'sol:pumpCmXqMfrsAkQ5r49WJJnRayYRqmXz6ae8H7H9Dfn';   // indirizzo di PUMP scritto male nella 2.3.22
+  (S.bots || []).forEach(b => { if (b.universo) b.universo.lista = b.universo.lista.filter(x => x.sym !== PUMP_ERR); });
+  if (S.binanceDi) delete S.binanceDi[PUMP_ERR.slice(4)];
+  if ((S.ecoV || 0) < 2) { S.ecoV = 2;   // nuovi token Solana dell'ecosistema: aggiunti UNA volta (se poi li togli, restano tolti)
+    (S.bots || []).forEach(b => { if (b.universo && b.universo.tipo === 'eco') BS.UNIVERSI.eco.lista.forEach(x => { if (!b.universo.lista.some(y => y.sym === x.sym)) b.universo.lista.push(Object.assign({}, x)); }); }); }
   (S.bots || []).forEach(b => { if (b.uscite && b.uscite.trailing && b.uscite.trailing.libero === undefined) b.uscite.trailing.libero = b.modo !== 'reale'; });
   (S.bots || []).forEach(b => { if (b.uscite && b.uscite.prot === undefined) { const N = BS.config.nuovoBot().uscite; b.uscite.prot = b.modo === 'reale' ? 'pct' : 'atr';
       Object.assign(b.uscite.pareggio, {attivaAtr: N.pareggio.attivaAtr}, b.uscite.pareggio); Object.assign(b.uscite.trailing, {attivaAtr: N.trailing.attivaAtr, distAtr: N.trailing.distAtr}, b.uscite.trailing); } });

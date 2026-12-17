@@ -412,7 +412,7 @@ P.push(
     ctx.log(b, '⏭ A: segnale saltato, posizioni massime (3)', 'info');
     const t = BS.diagnosi.crea(S, {ora: 1}), o = JSON.parse(t), op = o.operazioni[0];
     atteso(!/SEGRETO/.test(t), 'la diagnosi contiene una chiave');
-    atteso(op && op.mfe === 4 && op.mae === -2 && op.m === 'stop' && op.i.rsi === 40 && op.so < 0, 'operazione senza dati di diagnosi: ' + JSON.stringify(op));
+    atteso(op && op.mfe === 4 && op.mae === -3 && op.m === 'stop' && op.i.rsi === 40 && op.so < 0, 'operazione senza dati di diagnosi: ' + JSON.stringify(op));
     const r = Object.values(o.riepilogo)[0]; atteso(r && r.operazioni === 1 && r.salitoMedioPct === 4, 'riepilogo sbagliato');
     atteso(o.bots[0].saltatiOggi && o.bots[0].saltatiOggi.c['posizioni massime'] === 1, 'segnali saltati non contati');
     return 'salita +4% · discesa −2% · riepilogo · nessuna chiave';
@@ -522,7 +522,8 @@ P.push(
     for (let i = 0; i < 200; i++) { const o = p; p *= 1.006; su.push({t: i * H, o, h: p * 1.002, l: o * 0.998, c: p, v: 100, ct: i * H + H - 1}); const o2 = q; q *= 0.994; giu.push({t: i * H, o: o2, h: o2 * 1.002, l: q * 0.998, c: q, v: 100, ct: i * H + H - 1}); }
     const vs = c => BS.strategie.vista(BS.ind.analyze(c), c, c.length - 1);
     atteso(BS.profili.regime(vs(su), false).id === 'aquila', 'trend forte in salita: atteso Aquila, ottenuto ' + BS.profili.regime(vs(su), false).id);
-    atteso(BS.profili.regime(vs(giu), false).id === 'tartaruga' && BS.profili.regime(vs(su), true).id === 'tartaruga', 'discesa o BTC in ribasso: atteso Tartaruga');
+    atteso(BS.profili.regime(vs(giu), false).id === 'tartaruga' && BS.profili.regime(vs(giu), true).id === 'tartaruga', 'discesa: atteso Tartaruga');
+    atteso(BS.profili.regime(vs(su), true).id === 'lupo', 'trend forte con BTC in ribasso: atteso Lupo, non sempre Tartaruga');
     const c = BS.prove.piatte(300, 100), {S, ctx} = BS.prove.ambiente({candele: {AUSDT: c, BUSDT: c}, prezzi: {AUSDT: 100, BUSDT: 100}}), b = BS.prove.bot(S, {strategia: 'trend', tf: '1h'});
     BS.profili.camaleonte(b); b.soldi.budget = 1000;
     await BS.motore.compra(ctx, b, {sym: 'AUSDT', nome: 'A', tf: '1h', sig: {livelli: {tipo: 'prezzo', stop: 96, obiettivo: 110}}, atr: 2, tCandela: 0, motivo: 'prova', reg: {id: 'aquila', perche: 'prova'}}, 100);
@@ -565,6 +566,23 @@ P.push(
     const eco = BS.UNIVERSI.eco.lista.map(x => x.nome);
     atteso(['PUMP', 'TRUMP', 'PENGU', 'RENDER', 'GRASS'].every(n => eco.includes(n)) && BS.UNIVERSI.eco.lista.filter(x => String(x.sym).startsWith('sol:')).every(x => x.mint && x.dec), 'nuovi token Solana mancanti nell\'ecosistema');
     return 'Top 100: ' + L.length + ' · Top 200: ' + b.universo.lista.length + ' · ecosistema ' + eco.length + ' token';
+  }}
+,
+  {nome: 'Coda delle richieste (Jupiter, GeckoTerminal): un errore NON blocca le richieste successive; giro interrotto ferma la coda', async fn() {
+    const q = BS.dex.coda(1); let errore = null;
+    try { await q(async () => { throw new Error('rifiuto'); }); } catch (e) { errore = e.message; }
+    const r = await q(async () => 'ok');
+    atteso(errore === 'rifiuto' && r === 'ok', 'dopo un errore la coda restava bloccata: ' + r);
+    BS.u.giro.c = new AbortController(); BS.u.giro.c.abort(); let e2 = null;
+    try { await q(async () => 'no'); } catch (e) { e2 = e.message; } BS.u.giro.c = null;
+    atteso(/interrotto/.test(e2 || ''), 'con il giro interrotto la coda doveva fermarsi');
+    return 'errore isolato · giro interrotto ferma la coda';
+  }},
+  {nome: 'Stop dentro i costi: un segnale con stop più vicino di 1,5× i costi di andata e ritorno viene scartato', async fn() {
+    const c = BS.prove.piatte(300, 100), {S, ctx} = BS.prove.ambiente({candele: {AUSDT: c}, prezzi: {AUSDT: 100}}), b = BS.prove.bot(S, {strategia: 'trend', tf: '5m'}); S.impostazioni.costi = {feePct: 0.1, slipPct: 0.1, prioUsd: 0};
+    await BS.motore.compra(ctx, b, {sym: 'AUSDT', nome: 'A', tf: '5m', sig: {livelli: {tipo: 'prezzo', stop: 99.6, obiettivo: 101}}, atr: 0.2, tCandela: 0, motivo: 'prova'}, 100);
+    atteso(!b.posizioni.length && S.log.some(l => /stop dentro i costi/.test(l.testo)), 'stop a −0,5% con costi 0,4% doveva essere scartato');
+    return 'scartato';
   }}
 );
 })(globalThis.BS = globalThis.BS || {});

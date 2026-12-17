@@ -20,7 +20,7 @@ BS.UNIVERSI = {
     c('JTOUSDT', 'jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL', 9), c('BONKUSDT', 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263', 5),
     c('WIFUSDT', 'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm', 6),
     // token di Solana anche su Binance (le candele arrivano da Binance se la coppia c'è e il prezzo coincide; altrimenti esclusi con una riga nel log)
-    s('pumpCmXqMfrsAkQ5r49WJJnRayYRqmXz6ae8H7H9Dfn', 'PUMP', 6), s('6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN', 'TRUMP', 6),
+    s('pumpCmXqMfrsAkQ5r49WcJnRayYRqmXz6ae8H7H9Dfn', 'PUMP', 6), s('6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN', 'TRUMP', 6),
     s('2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv', 'PENGU', 6), s('rndrizKT3MK1iimdxRdWabcF7Zg7AR5T4nud4EkHBof', 'RENDER', 8),
     s('Grass7B4RdKfBCjTKgSqnXkqjwiGvQyFbuSCUJr3XXjs', 'GRASS', 9)]},
   // 🏆 Top 100 (o 200): lista aggiornata ogni giorno dalla classifica per capitalizzazione (m68); questa è solo la riserva

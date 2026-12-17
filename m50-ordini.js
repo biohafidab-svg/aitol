@@ -96,14 +96,15 @@ function apriPosizione(ctx, bot, ord, fill, firma) {
       return pos;
     }
   }
-  let lv = BS.uscite.livelliIniziali(U, p.sig, fill.prezzo, p.atr);
+  const Uo = p.U || U;   // 🦎 uscite dell'animale scelto per questa posizione
+  let lv = BS.uscite.livelliIniziali(Uo, p.sig, fill.prezzo, p.atr);
   if (!lv) {   // il prezzo ottenuto ha reso incoerenti i livelli: la posizione esiste comunque e va protetta
-    lv = {stop: Math.min(p.stopPrevisto || Infinity, fill.prezzo * (1 - (U.stop.pct || 3) / 100)), obiettivo: Math.max(p.obiettivoPrevisto || 0, fill.prezzo * (1 + (U.obiettivo.pct || 4) / 100))};
+    lv = {stop: Math.min(p.stopPrevisto || Infinity, fill.prezzo * (1 - (Uo.stop.pct || 3) / 100)), obiettivo: Math.max(p.obiettivoPrevisto || 0, fill.prezzo * (1 + (Uo.obiettivo.pct || 4) / 100))};
     ctx.log(bot, '⚠️ ' + ord.nome + ': prezzo ottenuto lontano dal previsto, stop/obiettivo ricalcolati in %', 'avviso');
   }
   const pos = {id: ctx.S.seq++, sym: ord.sym, nome: ord.nome, mint: p.mint || null, dec: ord.dec, qtyRaw: fill.qtyRaw || null, tf: ord.tf || bot.tf, strategia: p.strategia || bot.strategia, via: bot.strategia === 'opportunista' ? 'opportunista' : null, qty: fill.qty, entry: fill.prezzo, costo: fill.costo,
     t: ctx.ora(), tCandela: p.tCandela, lastCandleT: p.tCandela, stop: lv.stop, stop0: lv.stop, obiettivo: lv.obiettivo, high: fill.prezzo, candele: 0,
-    pareggioFatto: false, trailingAttivo: false, ultimo: fill.prezzo, firma: firma || null, motivo: p.motivo || '',
+    pareggioFatto: false, trailingAttivo: false, obCorretto: true, ultimo: fill.prezzo, firma: firma || null, motivo: p.motivo || '',
     atr0: p.atr > 0 ? p.atr : null, costoPct: 2 * ((ctx.S.impostazioni.costi.feePct || 0) + (ctx.S.impostazioni.costi.slipPct || 0)),
     diag: Object.assign({}, p.ind || {}, {score: p.sig && u.num(p.sig.score) ? u.r6(p.sig.score) : null, regime: p.sig && p.sig.regime || null, slipPct: ord.prezzoRif > 0 ? u.r6((fill.prezzo / ord.prezzoRif - 1) * 100) : null})};
   if (p.U) pos.U = p.U; if (p.animale) pos.animale = p.animale; if (p.animale) pos.diag.animale = p.animale;
@@ -122,7 +123,7 @@ function chiudiPosizione(ctx, bot, pos, fill, motivo, prezzoRif) {
   const D = ctx.S.diario = ctx.S.diario || [];
   D.push({s: pos.via || pos.strategia, sub: pos.strategia, tf: pos.tf, sym: pos.sym, pnlPct: u.r6((fill.ricavo / pos.costo - 1) * 100), pnl: u.r6(pnl), b: bot.id, t: ctx.ora(), modo: bot.modo,
     // diagnosi: fin dove è salito / sceso (in % dall'ingresso), durata, motivo, mercato all'ingresso, slippage di uscita
-    mfe: u.r6((pos.high / pos.entry - 1) * 100), mae: u.r6(((pos.minP || pos.entry) / pos.entry - 1) * 100), c: pos.candele, dur: ctx.ora() - pos.t, m: motivo || '', i: pos.diag || null,
+    mfe: u.r6((Math.max(pos.high, fill.prezzo || 0) / pos.entry - 1) * 100), mae: u.r6((Math.min(pos.minP || pos.entry, fill.prezzo || Infinity) / pos.entry - 1) * 100), c: pos.candele, dur: ctx.ora() - pos.t, m: motivo || '', i: pos.diag || null,
     so: prezzoRif > 0 ? u.r6((fill.prezzo / prezzoRif - 1) * 100) : null, parti: pos.parti || null});
   if (D.length > 3000) D.splice(0, D.length - 3000);
   ctx.log(bot, (pnl >= 0 ? '✅' : '🔴') + ' venduto ' + pos.nome + ' a ' + u.prezzo(fill.prezzo) + ' · ' + (motivo || 'uscita') + ' · ' + u.usd(pnl, true) + ' (' + u.pct((fill.ricavo / pos.costo - 1) * 100) + ')', pnl >= 0 ? 'vinta' : 'persa');

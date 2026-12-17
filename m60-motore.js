@@ -60,7 +60,7 @@ function contaSmart(ctx, bot, tipo, motivo) {
 }
 // contatori di TUTTI i segnali saltati (per la diagnosi), per categoria
 const CATEGORIE = [[/posizioni massime/, 'posizioni massime'], [/già in mano/, 'crypto già in un altro bot'], [/budget/, 'budget'], [/tetto/, 'tetto per crypto'],
-  [/lontano/, 'prezzo già lontano'], [/incoerenti/, 'stop/obiettivo incoerenti'], [/smart/, 'gestione smart'], [/semaforo|vietat|sblocco|mint/, 'regole crypto'], [/timeframe|non disponibile per/, 'timeframe non disponibile'], [/Binance|coppia/, 'non su Binance'], [/storia/, 'storia troppo corta'], [/limite|tolleranza/, 'ordine limite'], [/liquidit|sposterebbe/, 'gestione smart'], [/esigenza/, 'esigenza del profilo']];
+  [/lontano/, 'prezzo già lontano'], [/incoerenti/, 'stop/obiettivo incoerenti'], [/smart/, 'gestione smart'], [/semaforo|vietat|sblocco|mint/, 'regole crypto'], [/timeframe|non disponibile per/, 'timeframe non disponibile'], [/Binance|coppia/, 'non su Binance'], [/storia/, 'storia troppo corta'], [/limite|tolleranza/, 'ordine limite'], [/liquidit|sposterebbe/, 'gestione smart'], [/esigenza/, 'esigenza del profilo'], [/dentro i costi/, 'stop dentro i costi']];
 function contaSalto(bot, testo, ora) {
   const g = new Date(ora).toLocaleDateString('it-IT'); if (!bot.salti || bot.salti.g !== g) bot.salti = {g, c: {}};
   const cat = (CATEGORIE.find(([re]) => re.test(testo)) || [0, 'altro'])[1]; bot.salti.c[cat] = (bot.salti.c[cat] || 0) + 1;
@@ -234,6 +234,7 @@ async function giroBot(ctx, bot, prezzi, pausa, assente) {
     const sym = it.sym;
     if (haSym(bot, sym) || (bot.cool[sym] || 0) > now) continue;
     const vt = BS.universi.vietato(S, bot, it); if (vt) { logUnaVolta(ctx, bot, 'v' + sym, '⏭ ' + vt, 'info'); continue; }
+    if (bot.fermi && bot.fermi[sym] && now - bot.fermi[sym] < 12 * 3600e3) continue;   // candele ferme: salto per 12 ore (una riga sola nel log)
     if (lungo && String(sym).startsWith('sol:')) { logUnaVolta(ctx, bot, 'lsol' + sym, '⏭ ' + it.nome + ': il Rimbalzo lungo usa solo crypto con storia lunga su Binance (non le solo-Solana)', 'info'); continue; }
     let meglio = null;
     for (const tf of TFS) {   // 🧭 Opportunista: guarda tutti i timeframe accesi e tiene il segnale migliore (una posizione per crypto)
@@ -241,7 +242,9 @@ async function giroBot(ctx, bot, prezzi, pausa, assente) {
       if ((bot.ultimaCandela[opp ? sym + '|' + tf : sym] || 0) >= ultimaChiusaAttesa(tf, now)) continue;   // candela già valutata: non riscarico (liste lunghe come la Top 200)
       const c = await candele(sym, tf, lungo ? 400 : undefined); if (!c || c.length < 60) continue;
       if (lungo && c.length < 365) { logUnaVolta(ctx, bot, 'lst' + sym, '⏭ ' + it.nome + ': meno di un anno di storia, il Rimbalzo lungo la salta', 'info'); continue; }
-      const last = c[c.length - 1]; if (last.t < ultimaChiusaAttesa(tf, now)) continue;   // dati non aggiornati: niente segnali
+      const last = c[c.length - 1];
+      if (last.t < ultimaChiusaAttesa(tf, now) - 3 * BS.TF[tf]) { bot.fermi = bot.fermi || {}; bot.fermi[sym] = now; ctx.log(bot, '⏭ ' + it.nome + ': candele ferme da ' + Math.round((now - last.t) / 3600e3) + ' ore (non si scambia più?), la salto per 12 ore', 'info'); break; }
+      if (last.t < ultimaChiusaAttesa(tf, now)) continue;   // dati non aggiornati: niente segnali
       const kc = opp ? sym + '|' + tf : sym;
       if ((bot.ultimaCandela[kc] || 0) >= last.t) continue; bot.ultimaCandela[kc] = last.t;
       const A0 = BS.ind.analyze(c); if (!A0) continue;
@@ -261,7 +264,8 @@ async function giroBot(ctx, bot, prezzi, pausa, assente) {
     const sym = x.it.sym, nome = u.nome(sym);
     if (occupati(bot) >= bot.soldi.posMax) { ctx.log(bot, '⏭ ' + nome + ': segnale saltato, posizioni massime (' + bot.soldi.posMax + ')', 'info'); continue; }
     const cf = conflitto(S, bot, sym, x.it.mint, x.tf); if (cf) { ctx.log(bot, '⏭ ' + cf, 'info'); continue; }
-    if (bot.ordine.tipo === 'limite') {
+    const tipoO = opp ? (BS.strategie.ELENCO[x.sig.strategia] || {}).ordineConsigliato || bot.ordine.tipo : bot.ordine.tipo;   // 🧭 Opportunista: ordine consigliato da ogni strategia
+    if (tipoO === 'limite') {
       const lim = u.num(x.sig.livello) ? x.sig.livello : x.A.close - bot.ordine.distAtr * x.A.atr; if (!(lim > 0)) continue;
       if (x.p > 0 && x.p <= lim) { await compra(ctx, bot, {sym, nome, mint: x.it.mint, dec: x.it.dec, tf: x.tf, sig: x.sig, atr: x.A.atr, tCandela: x.A.t, motivo: x.sig.motivo, ind: indDi(x.A, x.sig), liq: x.it.liq, reg: camDi(bot, x.A, S)}, x.p); continue; }
       const sm = BS.config.scadenzaMs(bot.ordine, x.tf), lvL = X().livelliIniziali(bot.uscite, x.sig, lim, x.A.atr);
@@ -309,6 +313,8 @@ async function compraVero(ctx, bot, d, p) {
   const cf = conflitto(S, bot, d.sym, d.mint, d.tf); if (cf) { ctx.log(bot, '⏭ ' + cf, 'info'); return false; }
   const k = S.impostazioni.costi, att = p * (1 + k.slipPct / 100), lv = X().livelliIniziali(Uq, d.sig, att, d.atr);
   if (!lv) { ctx.log(bot, '⏭ ' + d.nome + ': segnale saltato, stop/obiettivo incoerenti col prezzo attuale (o stop troppo lontano)', 'info'); return false; }
+  const cRT = 2 * (k.feePct + k.slipPct);   // costi di andata e ritorno in %
+  if ((att - lv.stop) / att * 100 < 1.5 * cRT) { ctx.log(bot, '⏭ ' + d.nome + ': stop dentro i costi (' + ((att - lv.stop) / att * 100).toFixed(2).replace('.', ',') + '% contro costi ' + cRT.toFixed(2).replace('.', ',') + '% andata e ritorno)', 'info'); return false; }
   const esi = prof ? prof.v.esigenza : bot.profilo && bot.profilo.tipo === 'manopole' ? bot.profilo.m[1] : null;   // 🔍 esigenza del profilo, misurata rispetto alla strategia del segnale
   const rrMin = esi == null ? 0 : BS.profili.rrMin(esi, (d.sig && d.sig.strategia) || bot.strategia), rr = (lv.obiettivo - att) / (att - lv.stop);
   if (rrMin > 0 && rr < rrMin * 0.999) { ctx.log(bot, '⏭ ' + d.nome + ': esigenza del profilo, guadagno previsto ' + rr.toFixed(2).replace('.', ',') + '× il rischio (minimo ' + String(rrMin).replace('.', ',') + '×)', 'info'); return false; }

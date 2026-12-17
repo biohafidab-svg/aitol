@@ -48,9 +48,24 @@ function richiesta(host, ms, ok) {
   r.n++; if (!ok) r.ko++; r.msTot += ms; r.msMax = Math.max(r.msMax, ms);
 }
 // misura ogni richiesta di rete dell'app (sito, durata, esito)
+// Con l'app DIETRO (schermo spento) e dentro l'APK, la richiesta parte da Android invece che dalla pagina web (prova: la pagina
+// sembra restare senza rete in sottofondo). Nella cronologia della diagnosi queste richieste sono segnate «· Android».
+let nativoOk = true;
+async function viaAndroid(url, init) {
+  const sig = init && init.signal; if (sig && sig.aborted) throw sig.reason || new Error('interrotto');
+  const h = {}, H = init && init.headers;
+  if (H) { if (typeof H.forEach === 'function' && !Array.isArray(H)) H.forEach((v, k) => { h[k] = v; }); else Object.assign(h, H); }
+  const p = BS.nativo.richiesta({url, metodo: (init && init.method) || 'GET', intestazioni: h, corpo: init && init.body != null ? String(init.body) : null, timeoutMs: 20000});
+  const r = await (sig ? Promise.race([p, new Promise((_, rej) => sig.addEventListener('abort', () => rej(sig.reason || new Error('interrotto')), {once: true}))]) : p);
+  const st = r.status || 0; if (!(st >= 200 && st <= 599)) throw new Error('rete (Android): risposta ' + st);
+  return new Response([101, 204, 205, 304].includes(st) ? null : r.testo, {status: st, headers: r.intestazioni || {}});
+}
+const dietroNativo = u0 => nativoOk && /^https?:/.test(u0) && typeof document !== 'undefined' && document.visibilityState === 'hidden' && BS.nativo && BS.nativo.presente && BS.nativo.presente();
 if (typeof globalThis.fetch === 'function' && !globalThis.fetch.__aitol) {
   const f0 = globalThis.fetch, w = function (...a) {
-    const t0 = Date.now(); let host = '?'; try { host = new URL(String(a[0] && a[0].url || a[0])).host; } catch (e) { /* niente */ }
+    const t0 = Date.now(), u0 = String(a[0] && a[0].url || a[0]); let host = '?'; try { host = new URL(u0).host; } catch (e) { /* niente */ }
+    if (dietroNativo(u0)) return viaAndroid(u0, a[1]).then(r => { richiesta(host + ' · Android', Date.now() - t0, r.ok); return r; },
+      e => { richiesta(host + ' · Android', Date.now() - t0, false); if (/not implemented|non raggiungibile|solo nell/i.test(String(e && e.message))) nativoOk = false; throw e; });
     return f0.apply(this, a).then(r => { richiesta(host, Date.now() - t0, r.ok); return r; }, e => { richiesta(host, Date.now() - t0, false); throw e; });
   };
   w.__aitol = true; globalThis.fetch = w;
@@ -108,6 +123,7 @@ function crea(S, extra) {
     mercato: S.mercato || {}, rete: extra.rete || null, sottofondo: extra.sottofondo || null,
     impostazioni: S.impostazioni,
     bots: (S.bots || []).map(b => ({id: b.id, nome: b.nome, modo: b.modo, acceso: b.acceso, strategia: b.strategia, tf: b.tf, opp: b.opp, lungo: b.lungo, smart: b.smart,
+      profilo: b.profilo ? Object.assign({}, b.profilo, {animale: BS.profili ? BS.profili.vicino(b.profilo.m || []).id : null, personalizzato: BS.profili ? BS.profili.personalizzato(b) : null}) : null,
       ordine: b.ordine, uscite: b.uscite, soldi: b.soldi, universo: {tipo: b.universo.tipo, crypto: b.universo.lista.map(x => x.nome)},
       pnl: b.pnl, operazioni: b.nOp, vinte: b.vinte, blocco: b.blocco || '', smartOggi: b.sc || null, saltatiOggi: b.salti || null,
       posizioni: b.posizioni, ordiniLimite: b.ordini.map(x => ({nome: x.nome, tf: x.tf, livello: x.livello, t0: x.t0, scade: x.scade, toccato: x.toccato, stopP: x.stopP})), inVerifica: b.inCorso.length})),
@@ -124,6 +140,8 @@ function crea(S, extra) {
     costiVeri: (() => { const L = S.costiVeri || [], ok = L.filter(c => c.costoPct != null);
       return {preventivi: L.length, falliti: L.length - ok.length, costoIngressoMedioPct: media(ok.map(c => c.costoPct)), impattoMedioPct: media(ok.map(c => c.impatto)),
         simulatoPerLatoPct: S.impostazioni && S.impostazioni.costi ? r2(S.impostazioni.costi.feePct + S.impostazioni.costi.slipPct) : null, ultimi: L.slice(-40)}; })(),
+    semafori: Object.fromEntries(Object.entries(S.semafori || {}).map(([m, v]) => [(BS.nomi['sol:' + m] || m.slice(0, 6)) + ' ' + m.slice(0, 6), {livello: v.livello, motivi: v.motivi, t: v.t}])),
+    fermi: Object.fromEntries((S.bots || []).filter(b => b.fermi && Object.keys(b.fermi).length).map(b => [b.nome, Object.keys(b.fermi).map(BS.u.nome)])),
     qualitaDati: S.qualita ? {binanceVsJupiter: Object.fromEntries(Object.entries(S.qualita.diff).map(([k, d]) => [k, {controlli: d.n, mediaPct: r2(d.somma / d.n), maxPct: r2(d.max), ultimaPct: d.ultima}])),
       candele: S.qualita.candele} : null,
     log: (S.log || []).slice(-250).map(l => [new Date(l.t).toISOString().slice(5, 19), l.bot, l.tipo, l.testo])

@@ -31,14 +31,15 @@ function valuta(info, extra = {}, ora = Date.now()) {
   if (info.liquidita < SOGLIE.liqRossa) R.push('liquidità molto bassa (' + u.usd(info.liquidita) + ')'); else if (info.liquidita < SOGLIE.liqGialla) G.push('liquidità bassa (' + u.usd(info.liquidita) + ')'); else ok.push('liquidità ' + u.usd(info.liquidita));
   if (info.vol24 < SOGLIE.volGiallo) G.push('volume 24h basso (' + u.usd(info.vol24) + ')');
   if (!info.nato) G.push('età: non determinabile'); else { const ore = (ora - info.nato) / 3600e3; if (ore < SOGLIE.etaGiallaOre) G.push('nata da ' + (ore < 1 ? 'meno di 1 ora' : Math.round(ore) + ' ore')); }
-  const top = +a.topHoldersPercentage; if (isFinite(top) && a.topHoldersPercentage != null) { if (top > SOGLIE.holderRosso) R.push('i primi 10 holder hanno il ' + top.toFixed(0) + '%'); else if (top > SOGLIE.holderGiallo) G.push('primi 10 holder: ' + top.toFixed(0) + '%'); } else G.push('distribuzione holder: non determinabile');
+  const top = +a.topHoldersPercentage, suBinance = !!(BS.dex && BS.dex.binanceDi && BS.dex.binanceDi(info.mint)); if (isFinite(top) && a.topHoldersPercentage != null) { if (top > SOGLIE.holderRosso) (suBinance ? G : R).push((suBinance ? '(quotata su Binance) ' : '') + 'i primi 10 holder hanno il ' + top.toFixed(0) + '%'); else if (top > SOGLIE.holderGiallo) G.push('primi 10 holder: ' + top.toFixed(0) + '%'); } else G.push('distribuzione holder: non determinabile');
   const dev = +a.devBalancePercentage; if (isFinite(dev) && a.devBalancePercentage != null && dev > SOGLIE.devGiallo) G.push('lo sviluppatore ha il ' + dev.toFixed(0) + '%');
   if (info.prog === BS.reale.TOKEN22) {
     if (!extra.estensioni) G.push('Token-2022: estensioni non determinabili (il nodo Solana non ha risposto)');
     else extra.estensioni.forEach(e => { const n = e.extension || e; if (EST_ROSSE[n]) R.push('Token-2022: ' + EST_ROSSE[n]); if (n === 'defaultAccountState' && e.state && e.state.accountState === 'frozen') R.push('Token-2022: conti congelati di default'); });
   }
   if (extra.giro) {
-    if (!extra.giro.ok) R.push('impossibile rivenderlo (prova andata/ritorno: ' + (extra.giro.errore || 'nessuna rotta') + ')');
+    if (!extra.giro.ok && /rispost|fetch|raggiungibil|rete|HTTP 5|HTTP 429|timeout|interrott|abort/i.test(extra.giro.errore || '')) G.push('prova di rivendita non riuscita per un problema di rete: non determinabile');
+    else if (!extra.giro.ok) R.push('impossibile rivenderlo (prova andata/ritorno: ' + (extra.giro.errore || 'nessuna rotta') + ')');
     else if (extra.giro.perditaPct > SOGLIE.giroPerditaRossa) R.push('compra e rivendi subito = −' + extra.giro.perditaPct.toFixed(1) + '% (trappola o tassa nascosta)');
     else if (extra.giro.perditaPct > SOGLIE.giroPerditaGialla) G.push('andata/ritorno costa ' + extra.giro.perditaPct.toFixed(1) + '%');
     else ok.push('rivendibile (andata/ritorno −' + extra.giro.perditaPct.toFixed(1) + '%)');

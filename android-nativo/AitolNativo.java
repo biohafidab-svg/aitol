@@ -215,6 +215,37 @@ public class AitolNativo extends Plugin {
     }
 
     // ---------- aggiornamenti dall'app: ultima versione pubblicata su GitHub (Releases) ----------
+    // Richiesta di rete fatta da Android (non dalla pagina): con lo schermo spento la pagina web può restare senza rete,
+    // il servizio Android no. Usata dall'app solo quando è dietro (prova della diagnosi 17/12).
+    @PluginMethod
+    public void richiesta(PluginCall call) {
+        final String url = call.getString("url"), metodo = call.getString("metodo", "GET"), corpo = call.getString("corpo");
+        final JSObject intest = call.getObject("intestazioni", new JSObject());
+        final int tmo = call.getInt("timeoutMs", 20000);
+        new Thread(() -> {
+            HttpURLConnection c = null;
+            try {
+                c = (HttpURLConnection) new URL(url).openConnection();
+                c.setConnectTimeout(tmo); c.setReadTimeout(tmo); c.setRequestMethod(metodo); c.setUseCaches(false);
+                java.util.Iterator<String> k = intest.keys();
+                while (k.hasNext()) { String n = k.next(); c.setRequestProperty(n, intest.getString(n)); }
+                if (corpo != null && !"GET".equals(metodo)) { c.setDoOutput(true); OutputStream o = c.getOutputStream(); o.write(corpo.getBytes(StandardCharsets.UTF_8)); o.close(); }
+                int st = c.getResponseCode();
+                InputStream in = st >= 400 ? c.getErrorStream() : c.getInputStream();
+                java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+                if (in != null) { byte[] buf = new byte[16384]; int n; while ((n = in.read(buf)) > 0) b.write(buf, 0, n); in.close(); }
+                JSObject h = new JSObject();
+                for (java.util.Map.Entry<String, java.util.List<String>> e : c.getHeaderFields().entrySet())
+                    if (e.getKey() != null && e.getValue() != null && !e.getValue().isEmpty()) h.put(e.getKey().toLowerCase(), e.getValue().get(0));
+                JSObject r = new JSObject();
+                r.put("status", st); r.put("testo", b.toString("UTF-8")); r.put("intestazioni", h);
+                call.resolve(r);
+            } catch (Exception e) {
+                call.reject("rete (Android): " + e.getMessage());
+            } finally { if (c != null) c.disconnect(); }
+        }).start();
+    }
+
     private static final String REPO = "biohafidab-svg/aitol";
 
     @PluginMethod

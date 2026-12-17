@@ -4,14 +4,17 @@
    - limiti di richieste: su 429/418 si ferma per il tempo indicato da Binance; due indirizzi di riserva. */
 (function (BS) {
 'use strict';
-const BASI = ['https://api.binance.com', 'https://data-api.binance.vision'];
+const BASI = ['https://api.binance.com'];   // data-api.binance.vision falliva sempre (diagnosi 17/12): toglieva solo tempo
 const STABILI = new Set(['USDC', 'FDUSD', 'TUSD', 'USDP', 'DAI', 'BUSD', 'USDD', 'AEUR', 'EUR', 'EURI', 'GBP', 'TRY', 'BRL', 'ARS', 'UAH', 'PLN', 'RON', 'CZK', 'JPY', 'MXN', 'USD1', 'XUSD', 'RLUSD', 'USDE', 'BFUSD', 'PYUSD']);
 
 function creaFonteBinance({fetchFn = (typeof fetch !== 'undefined' ? fetch.bind(globalThis) : null), oraLocale = Date.now} = {}) {
   let base = 0, fermoFino = 0, offset = 0, offsetT = 0, simboliOk = null, btc = null;
   const KC = {};
   const ora = () => oraLocale() + offset;
+  let lento = {c: null, n: 0};   // richieste senza risposta nel giro attuale
   async function bget(p) {
+    const G = BS.u.giro && BS.u.giro.c;
+    if (G && lento.c === G && lento.n >= 3) throw new Error('Binance non risponde in questo giro: salto le altre richieste');   // giri più corti con la rete lenta
     if (oraLocale() < fermoFino) throw new Error('Binance: troppe richieste, riprendo tra ' + Math.ceil((fermoFino - oraLocale()) / 1000) + ' s');
     let ult = null;
     for (let k = 0; k < BASI.length; k++) {
@@ -22,7 +25,7 @@ function creaFonteBinance({fetchFn = (typeof fetch !== 'undefined' ? fetch.bind(
         if (r.status === 400) { const e = new Error('Binance: richiesta non valida'); e.code = 400; throw e; }
         if (!r.ok) throw new Error('HTTP ' + r.status);
         base = (base + k) % BASI.length; return await r.json();
-      } catch (e) { ult = e; if (e.code === 400 || oraLocale() < fermoFino) break; }
+      } catch (e) { ult = e; if (/nessuna risposta|Failed to fetch|network/i.test(String(e && e.message))) { if (lento.c !== G) lento = {c: G, n: 0}; lento.n++; } if (e.code === 400 || oraLocale() < fermoFino) break; }
     }
     throw ult || new Error('rete non disponibile');
   }
