@@ -154,7 +154,7 @@ function crea(S, extra) {
       candele: S.qualita.candele} : null,
     log: (S.log || []).slice(-250).map(l => [new Date(l.t).toISOString().slice(5, 19), l.bot, l.tipo, l.testo])
   };
-  return JSON.stringify(pulito(o));
+  return JSON.stringify(pulito(o), (k, v) => typeof v === 'bigint' ? v.toString() : v);
 }
 BS.diagnosi = {crea, riepilogo, pulito, errore, segnaGiro, richiesta, ombra, seguiOmbre, riepilogoOmbre, limite, costo, qualita};
 })(globalThis.BS = globalThis.BS || {});

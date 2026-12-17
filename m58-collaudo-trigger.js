@@ -53,7 +53,7 @@ const IMPORTO = 12;   // $: sopra il minimo di 10 $ di Jupiter anche dopo costi 
 function creaCollaudo({wallet, rpc, esecutore, tok, chiave, log, avanzamento, fetchFn, dorme = u.dorme, ora = Date.now, attesaSpento = 120e3, scadenzaTrailing = 180e3}) {
   const T = creaTrigger({chiave, fetchFn}), passi = [], stato = {stop: false, ordini: new Set()};
   const R = {inizio: ora(), passi, conclusione: '', costi: {}};
-  const segna = (n, titolo, esito, dettaglio, extra) => { const p = Object.assign({n, titolo, esito, dettaglio: String(dettaglio || '').slice(0, 400), t: ora()}, extra || {}); passi.push(p); avanzamento && avanzamento(R); log && log((esito === 'ok' ? '✅' : esito === 'avviso' ? '⚠️' : esito === 'info' ? 'ℹ️' : '❌') + ' collaudo ' + n + ' · ' + titolo + (dettaglio ? ': ' + String(dettaglio).slice(0, 160) : '')); return p; };
+  const segna = (n, titolo, esito, dettaglio, extra) => { const p = Object.assign({n, titolo, esito, dettaglio: String(dettaglio || '').slice(0, 400), t: ora()}, extra || {}); passi.push(p); try { avanzamento && avanzamento(R); } catch (e) { /* un errore della schermata non deve fermare il collaudo */ } log && log((esito === 'ok' ? '✅' : esito === 'avviso' ? '⚠️' : esito === 'info' ? 'ℹ️' : '❌') + ' collaudo ' + n + ' · ' + titolo + (dettaglio ? ': ' + String(dettaglio).slice(0, 160) : '')); return p; };
   const fermo = () => { if (stato.stop) throw Object.assign(new Error('collaudo fermato da te'), {fermato: true}); };
   const prezzo = async () => { const p = (await tok.prezzi([JUP]))[JUP]; if (!(p > 0)) throw new Error('prezzo di JUP non disponibile'); return p; };
   const saldoJup = async () => (await rpc.contiToken(wallet.pubkey)).filter(c => c.mint === JUP).reduce((a, c) => a + c.raw, 0n);
@@ -109,7 +109,7 @@ function creaCollaudo({wallet, rpc, esecutore, tok, chiave, log, avanzamento, fe
       try { const g = await rpc.genesi(); if (g !== BS.reale.GENESIS) throw new Error('il nodo non è Solana mainnet'); segna('1b', 'nodo Solana raggiungibile', 'ok', 'mainnet'); }
       catch (e) { segna('1b', 'nodo Solana raggiungibile', 'errore', e.message + ' · senza il nodo l\'app non legge i saldi né controlla le transazioni: prova un altro nodo in Impostazioni → Reale'); throw new Error('stop'); }
       try { s0 = await esecutore.saldi(); } catch (e) { segna(3, 'saldo del wallet', 'errore', 'non leggibile: ' + e.message); throw new Error('stop'); }
-      R.costi.inizio = s0;
+      R.costi.inizio = {usdc: s0.usdc, sol: s0.sol};   // solo numeri (i conti hanno BigInt)
       if (s0.usdc < IMPORTO + 0.5 || s0.sol < 0.01) { segna(3, 'saldo del wallet', 'errore', 'servono almeno ' + (IMPORTO + 0.5) + ' USDC e 0,01 SOL (ci sono ' + s0.usdc.toFixed(2) + ' USDC e ' + s0.sol.toFixed(4) + ' SOL)'); throw new Error('stop'); }
       segna(3, 'saldo del wallet', 'ok', s0.usdc.toFixed(2) + ' USDC · ' + s0.sol.toFixed(4) + ' SOL');
       try { const v = await T.vault(); segna(4, 'vault Jupiter e rete', 'ok', 'vault ' + u.corto(v.vaultPubkey || '?') + (BS.nativo && BS.nativo.presente && BS.nativo.presente() ? ' · APK' : '')); }
@@ -182,14 +182,14 @@ function creaCollaudo({wallet, rpc, esecutore, tok, chiave, log, avanzamento, fe
     } finally {
       if (s0) {
         const f = await recupero(); if (f.length) segna('R', 'recupero', 'info', f.join(' · '));
-        try { const s1 = await esecutore.saldi(); R.costi.fine = s1; R.costi.totale = {usdc: Math.round((s0.usdc - s1.usdc) * 1e4) / 1e4, sol: Math.round((s0.sol - s1.sol) * 1e6) / 1e6};
+        try { const s1 = await esecutore.saldi(); R.costi.fine = {usdc: s1.usdc, sol: s1.sol}; R.costi.totale = {usdc: Math.round((s0.usdc - s1.usdc) * 1e4) / 1e4, sol: Math.round((s0.sol - s1.sol) * 1e6) / 1e6};
           segna('$', 'costo totale del collaudo', 'info', (R.costi.totale.usdc).toFixed(4) + ' USDC + ' + R.costi.totale.sol.toFixed(6) + ' SOL (saldo iniziale meno finale, movimento del prezzo incluso)'); }
         catch (e) { segna('$', 'costo totale del collaudo', 'avviso', 'saldi finali non leggibili: ' + e.message); }
       }
       const N = k => passi.find(x => String(x.n) === String(k)), ok = k => N(k) && N(k).esito === 'ok';
       R.conclusione = !ok(6) ? 'NO: la protezione su Jupiter non si è attivata' : !ok(9) ? 'NO: l\'ordine non è rimasto attivo senza l\'app' : !ok(13) ? 'CON LIMITI: protezione attiva, ma l\'uscita del bot (annulla + ritira) non è affidabile'
         : ok(12) && ok(7) ? 'SÌ: protezione attiva anche senza l\'app, stop spostabile, uscita del bot ed esecuzione funzionano' + (ok(10) ? ' · anche il trailing di Jupiter' : ' · trailing di Jupiter da rivedere') : 'CON LIMITI: vedi i passaggi con ❌ o ⚠️';
-      R.fine = ora(); avanzamento && avanzamento(R);
+      R.fine = ora(); try { avanzamento && avanzamento(R); } catch (e) { /* niente */ }
     }
     return R;
   }

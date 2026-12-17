@@ -93,7 +93,7 @@ Object.assign(UI.azioni, {
   },
   colStop: () => { const C = UI.V.collaudo; if (C && C.C) { C.C.ferma(); UI.avvisa('Fermo il collaudo e faccio il recupero…', true); } },
   colScarica: () => { const R = (UI.V.collaudo && UI.V.collaudo.R) || BS.app.S.collaudo; if (!R) return; const ico = {ok: '✅', errore: '❌', avviso: '⚠️', info: 'ℹ️'};
-    const t = 'AITOL · collaudo protezione Jupiter · ' + new Date(R.inizio).toLocaleString('it-IT') + '\n\n' + R.passi.map(p => ico[p.esito] + ' ' + p.n + ' ' + p.titolo + (p.dettaglio ? ' — ' + p.dettaglio : '')).join('\n') + '\n\nPronto per il reale: ' + R.conclusione + '\n\nDati: ' + JSON.stringify(R.costi);
+    const t = 'AITOL · collaudo protezione Jupiter · ' + new Date(R.inizio).toLocaleString('it-IT') + '\n\n' + R.passi.map(p => ico[p.esito] + ' ' + p.n + ' ' + p.titolo + (p.dettaglio ? ' — ' + p.dettaglio : '')).join('\n') + '\n\nPronto per il reale: ' + R.conclusione + '\n\nDati: ' + JSON.stringify(R.costi, (k, v) => typeof v === 'bigint' ? v.toString() : v);
     UI.scarica ? UI.scarica('aitol-collaudo-jupiter.txt', t) : UI.info('Resoconto', t); },
   wCrea: async () => {
     const a = pw('wPw1'), b = pw('wPw2'); if (a.length < 8) { UI.avvisa('Password: almeno 8 caratteri'); return; } if (a !== b) { UI.avvisa('Le due password non coincidono'); return; }

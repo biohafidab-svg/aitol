@@ -58,7 +58,7 @@ const riserve = new WeakMap();   // ultima copia di riserva, per ogni storage
 function salva(storage, S, now) {
   const ultimaRiserva = riserve.get(storage) || 0;
   if (BS.nomi) S.nomi = Object.fromEntries(Object.entries(BS.nomi).filter(([k]) => String(k).startsWith('sol:')));
-  const t = JSON.stringify(S, (k, v) => k === '_visti' ? undefined : v);
+  const t = JSON.stringify(S, (k, v) => k === '_visti' ? undefined : typeof v === 'bigint' ? v.toString() : v);   // un BigInt non deve mai bloccare il salvataggio
   storage.setItem(CHIAVE, t);
   if (!ultimaRiserva || (now || 0) - ultimaRiserva > 600e3) { try { storage.setItem(CHIAVE + '.prec', t); riserve.set(storage, now || 1); } catch (e) {} }
 }
