@@ -612,12 +612,12 @@ P.push(
     };
     const esecutore = {saldi: async () => ({usdc, sol: 0.05}), invia: async r => { if (r.lato === 'COMPRA') { const q = BigInt(Math.round(r.importo / P * 0.998 * 1e6)); jup += q; usdc -= r.importo; return {stato: 'confermato', fill: {costo: r.importo, prezzo: P / 0.998, qtyRaw: q.toString()}}; }
       const q = BigInt(r.qtyRaw); jup -= q; usdc += Number(q) / 1e6 * P * 0.998; return {stato: 'confermato', fill: {}}; }};
-    const rpc = {contiToken: async () => [{mint: BS.collaudoTrigger.JUP, raw: jup, conto: 'c'}]};
+    const rpc = {genesi: async () => BS.reale.GENESIS, contiToken: async () => [{mint: BS.collaudoTrigger.JUP, raw: jup, conto: 'c'}]};
     const tok = {prezzi: async () => ({[BS.collaudoTrigger.JUP]: P})};
     const c0 = BS.reale.controlla, f0 = BS.reale.firma; BS.reale.controlla = async () => ({ok: true, motivi: []}); BS.reale.firma = async b64 => ({b64});
     let R; try { R = await BS.collaudoTrigger.creaCollaudo({wallet: W, rpc, esecutore, tok, chiave: () => 'K', fetchFn, dorme, ora}).avvia(); } finally { BS.reale.controlla = c0; BS.reale.firma = f0; }
     const es = n => (R.passi.find(p => String(p.n) === n) || {}).esito;
-    ['1', '2', '3', '4', '5', '6', '7', '8a', '8b', '8c', '9', '13', '8d', '10', '11', '12'].forEach(n => atteso(es(n) === 'ok', 'passaggio ' + n + ' non ok: ' + JSON.stringify(R.passi.filter(p => String(p.n) === n))));
+    ['1', '1b', '2', '3', '4', '5', '6', '7', '8a', '8b', '8c', '9', '13', '8d', '10', '11', '12'].forEach(n => atteso(es(n) === 'ok', 'passaggio ' + n + ' non ok: ' + JSON.stringify(R.passi.filter(p => String(p.n) === n))));
     atteso(/^SÌ/.test(R.conclusione) && jup === 0n && R.costi.totale && R.costi.totale.usdc > 0 && R.costi.totale.usdc < 0.2, 'conclusione o recupero sbagliati: ' + R.conclusione + ' · JUP ' + jup + ' · ' + JSON.stringify(R.costi.totale));
     // seconda prova: Jupiter rifiuta la creazione della protezione → il recupero deve rivendere tutti i JUP
     jup = 0n; usdc = 20; ordini = {}; const f1 = fetchFn, rotto = async (url, init) => /\/orders\/price$/.test(url) && init.method === 'POST' ? risp(500, {error: 'errore interno'}) : f1(url, init);

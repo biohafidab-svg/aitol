@@ -60,13 +60,20 @@ async function viaAndroid(url, init) {
   const st = r.status || 0; if (!(st >= 200 && st <= 599)) throw new Error('rete (Android): risposta ' + st);
   return new Response([101, 204, 205, 304].includes(st) ? null : r.testo, {status: st, headers: r.intestazioni || {}});
 }
-const dietroNativo = u0 => nativoOk && /^https?:/.test(u0) && typeof document !== 'undefined' && document.visibilityState === 'hidden' && BS.nativo && BS.nativo.presente && BS.nativo.presente();
+const apk = () => nativoOk && BS.nativo && BS.nativo.presente && BS.nativo.presente();
+// il nodo Solana (RPC) dalla pagina web dell'APK non risponde mai ("Failed to fetch"); la vecchia app lo leggeva da Node.js, fuori dal browser:
+// nell'APK le richieste al nodo partono SEMPRE da Android
+const nodoSolana = u0 => { try { const r = BS.app && BS.app.S.impostazioni.reale.rpc; return !!r && new URL(u0).host === new URL(r).host; } catch (e) { return false; } };
+const dietroNativo = u0 => apk() && /^https?:/.test(u0) && ((typeof document !== 'undefined' && document.visibilityState === 'hidden') || nodoSolana(u0));
 if (typeof globalThis.fetch === 'function' && !globalThis.fetch.__aitol) {
   const f0 = globalThis.fetch, w = function (...a) {
     const t0 = Date.now(), u0 = String(a[0] && a[0].url || a[0]); let host = '?'; try { host = new URL(u0).host; } catch (e) { /* niente */ }
     if (dietroNativo(u0)) return viaAndroid(u0, a[1]).then(r => { richiesta(host + ' · Android', Date.now() - t0, r.ok); return r; },
       e => { richiesta(host + ' · Android', Date.now() - t0, false); if (/not implemented|non raggiungibile|solo nell/i.test(String(e && e.message))) nativoOk = false; throw e; });
-    return f0.apply(this, a).then(r => { richiesta(host, Date.now() - t0, r.ok); return r; }, e => { richiesta(host, Date.now() - t0, false); throw e; });
+    // nell'APK: se la pagina non riesce a fare la richiesta («Failed to fetch»), riprovo UNA volta dal lato Android
+    const riprova = e => { if (!(apk() && /^https?:/.test(u0) && e instanceof TypeError)) throw e; const t1 = Date.now(); richiesta(host, Date.now() - t0, false);
+      return viaAndroid(u0, a[1]).then(r => { richiesta(host + ' · Android', Date.now() - t1, r.ok); return r; }, e2 => { richiesta(host + ' · Android', Date.now() - t1, false); throw e2; }); };
+    return f0.apply(this, a).catch(riprova).then(r => { richiesta(host, Date.now() - t0, r.ok); return r; }, e => { richiesta(host, Date.now() - t0, false); throw e; });
   };
   w.__aitol = true; globalThis.fetch = w;
 }

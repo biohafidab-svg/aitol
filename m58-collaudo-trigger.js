@@ -106,7 +106,10 @@ function creaCollaudo({wallet, rpc, esecutore, tok, chiave, log, avanzamento, fe
       segna(1, 'chiave API di Jupiter', 'ok', 'presente');
       try { const t0 = ora(); await T.accedi(wallet); segna(2, 'accesso al vault (firma del wallet)', 'ok', 'permesso ottenuto in ' + (ora() - t0) + ' ms'); }
       catch (e) { segna(2, 'accesso al vault (firma del wallet)', 'errore', e.message); throw new Error('stop'); }
-      s0 = await esecutore.saldi(); R.costi.inizio = s0;
+      try { const g = await rpc.genesi(); if (g !== BS.reale.GENESIS) throw new Error('il nodo non è Solana mainnet'); segna('1b', 'nodo Solana raggiungibile', 'ok', 'mainnet'); }
+      catch (e) { segna('1b', 'nodo Solana raggiungibile', 'errore', e.message + ' · senza il nodo l\'app non legge i saldi né controlla le transazioni: prova un altro nodo in Impostazioni → Reale'); throw new Error('stop'); }
+      try { s0 = await esecutore.saldi(); } catch (e) { segna(3, 'saldo del wallet', 'errore', 'non leggibile: ' + e.message); throw new Error('stop'); }
+      R.costi.inizio = s0;
       if (s0.usdc < IMPORTO + 0.5 || s0.sol < 0.01) { segna(3, 'saldo del wallet', 'errore', 'servono almeno ' + (IMPORTO + 0.5) + ' USDC e 0,01 SOL (ci sono ' + s0.usdc.toFixed(2) + ' USDC e ' + s0.sol.toFixed(4) + ' SOL)'); throw new Error('stop'); }
       segna(3, 'saldo del wallet', 'ok', s0.usdc.toFixed(2) + ' USDC · ' + s0.sol.toFixed(4) + ' SOL');
       try { const v = await T.vault(); segna(4, 'vault Jupiter e rete', 'ok', 'vault ' + u.corto(v.vaultPubkey || '?') + (BS.nativo && BS.nativo.presente && BS.nativo.presente() ? ' · APK' : '')); }
