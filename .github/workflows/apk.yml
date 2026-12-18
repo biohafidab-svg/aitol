@@ -47,9 +47,9 @@ jobs:
           grep -rnE 'notifyListeners\(' $P/android/src | head -5 || true
           grep -rnE '"(eventName|args)"' $P/android/src | head -8 || true
           find $P -type f \( -iname '*.js' -o -iname '*.cjs' \) -not -path '*/node_modules/*' -not -path '*/dist/*' | head -20
-          for f in $(grep -rlE "datadir" $P --include=*.js -l 2>/dev/null | grep -v node_modules | head -3); do echo "== $f"; head -c 6000 "$f"; done
-          sed -n 70,100p $P/android/src/main/java/io/capawesome/capacitorjs/plugins/nodejs/Nodejs.java
-          sed -n 140,170p $P/android/src/main/java/io/capawesome/capacitorjs/plugins/nodejs/Nodejs.java
+          cat $P/ios/Sources/NodejsPlugin/Assets/builtin_modules/bridge/index.js | head -150
+          grep -rn "datadir\|DATADIR\|getBaseDir" $P/android/src/main/java | head -5
+
       - name: Chiave di firma
         run: |
           if [ -n "$AITOL_KS_PASS" ]; then
