@@ -8,7 +8,7 @@ let erroreSalvataggio = '';
 // storage protetto: se il telefono rifiuta di salvare (memoria piena, navigazione privata) lo dice una volta, senza bloccare il bot
 const storage = {
   getItem: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
-  setItem: (k, v) => { try { localStorage.setItem(k, v); erroreSalvataggio = ''; } catch (e) { if (!erroreSalvataggio) { erroreSalvataggio = e.message || 'errore'; UI.avvisa('⚠ Non riesco a salvare sul telefono: ' + erroreSalvataggio); } } }
+  setItem: (k, v) => { if (k === 'botsemplice.wallet' && BS.app && BS.app.motore) BS.app.motore.manda({tipo: 'chiave', k, v}); try { localStorage.setItem(k, v); erroreSalvataggio = ''; } catch (e) { if (!erroreSalvataggio) { erroreSalvataggio = e.message || 'errore'; UI.avvisa('⚠ Non riesco a salvare sul telefono: ' + erroreSalvataggio); } } }
 };
 const car = BS.stato.carica(storage, Date.now());
 const A = BS.app = {S: car.S, storage, ctx: null, timer: 0, prezzi: {}, wallet: null, esecutori: {}};
@@ -33,6 +33,8 @@ A.collegaReale = function () {
   const msg = bl ? 'wallet bloccato: sbloccalo nella pagina REALE' : 'manca il wallet del bot (pagina REALE)';
   A.esecutori.reale = {reale: true, preflight: async () => msg, invia: async () => ({stato: 'fallito', errore: msg}), verifica: async o => verif ? verif.verifica(o) : {stato: 'incerto'}};
 };
+// una chiamata ad Android con un tempo massimo: con la pagina nascosta la risposta può non arrivare mai
+const conTempo = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('Android non risponde')), ms))]);
 let occupato = false, ultimoGiroT = 0, giroInizio = 0;
 const notificati = {};
 function collega() {
@@ -97,7 +99,10 @@ async function diagnosiSottofondo(rientro) {
     const giri = +(localStorage.getItem('aitol_giriFatti') || 0) - (infoPrima.giri || 0), dur = +(localStorage.getItem('aitol_giroDurata') || 0);
     const nb = inf.battiti - infoPrima.battiti, ug = +(localStorage.getItem('aitol_giroServ') || 0), f = t => t ? new Date(t).toLocaleTimeString('it-IT', {hour: '2-digit', minute: '2-digit'}) : '—';
     const fuori = Date.now() - infoPrima.t;
-    if (fuori > 5 * 60e3) {
+    if (fuori > 5 * 60e3 && A.motore && A.motore.attivo) {   // 🧠 i giri li fa il motore nel servizio: conto quelli
+      const gm = (inf.giriMotore || 0) - (infoPrima.giriMotore || 0), att = Math.floor(fuori / (A.S.impostazioni.cicloSec * 1000));
+      A.ctx.log(null, '🔋 sottofondo: fuori ' + Math.round(fuori / 60e3) + ' min · giri del motore nel servizio ' + gm + ' su ~' + att + (gm >= att * 0.5 ? ' → regolare' : ' → pochi giri (rete lenta o telefono che rallenta Node.js)'), gm >= att * 0.5 ? 'info' : 'avviso');
+    } else if (fuori > 5 * 60e3) {
       const atteso = Math.floor(fuori / (A.S.impostazioni.cicloSec * 1000));
       const esito = !inf.servizio && nb < atteso * 0.5 ? 'il servizio è stato CHIUSO da Android (impostazioni batteria del telefono)'
         : nb >= atteso * 0.5 && (!ug || Date.now() - ug > 10 * 60e3) ? 'il servizio era VIVO ma la pagina del bot era ferma'
@@ -145,7 +150,9 @@ async function sbloccoKeystore() {
   const bl = BS.wallet.salvato(storage); if (!BS.nativo.presente() || !A.S.impostazioni.reale.keystore || !bl || A.wallet) return;
   try {
     const r = await BS.nativo.ksLeggi(); if (!r) { A.S.impostazioni.reale.keystore = false; return; }
+    const copia = A.motore ? new Uint8Array(r.seg) : null;
     const w = await BS.wallet.daSegreto(r.seg, bl.pub);
+    if (copia) { A.motoreWallet(copia); copia.fill(0); }
     const g = await rpc.genesi().catch(() => null); if (g && g !== BS.reale.GENESIS) { A.ctx.log(null, '⛔ nodo RPC non è Solana mainnet: sblocco automatico annullato', 'avviso'); return; }
     A.wallet = w; A.collegaReale(); A.ctx.log(null, '🔓 wallet sbloccato dal Keystore', 'info'); UI.render();
   } catch (e) { A.ctx.log(null, '🔐 sblocco automatico non riuscito: ' + e.message + ' · sblocca con la password', 'avviso'); }
@@ -165,7 +172,7 @@ let reteGiu = 0;
 async function reteOk() {
   try { await fonte.ping(); if (reteGiu) { A.ctx.log(null, '📶 rete di nuovo disponibile dopo ' + Math.max(1, Math.round((Date.now() - reteGiu) / 60e3)) + ' min', 'info'); reteGiu = 0; } return true; }
   catch (e) {
-    if (!reteGiu) { reteGiu = Date.now(); let st = ''; try { const r = BS.nativo.presente() ? (await BS.nativo.info()).rete : null; if (r) st = ' · telefono: ' + (r.connessa ? 'connesso (' + r.tipo + ')' + (r.validata ? '' : ', internet NON verificato') : 'NESSUNA rete') + (r.risparmioDati === 'acceso' ? ', risparmio dati acceso' : '') + (r.sonnoProfondo ? ', sonno profondo' : '') + (r.risparmioEnergia ? ', risparmio energia' : '') + (r.schermoAcceso === false ? ', schermo spento' : ''); } catch (e2) {}
+    if (!reteGiu) { reteGiu = Date.now(); let st = ''; try { const r = BS.nativo.presente() ? (await conTempo(BS.nativo.info(), 5000)).rete : null; if (r) st = ' · telefono: ' + (r.connessa ? 'connesso (' + r.tipo + ')' + (r.validata ? '' : ', internet NON verificato') : 'NESSUNA rete') + (r.risparmioDati === 'acceso' ? ', risparmio dati acceso' : '') + (r.sonnoProfondo ? ', sonno profondo' : '') + (r.risparmioEnergia ? ', risparmio energia' : '') + (r.schermoAcceso === false ? ', schermo spento' : ''); } catch (e2) {}
       A.ctx.log(null, '📵 rete non disponibile (né Binance né Jupiter rispondono): salto i giri finché non torna' + st, 'avviso'); }
     return false;
   }
@@ -175,14 +182,14 @@ A.giroOra = async function () {
   if (occupato) return; occupato = true; giroInizio = Date.now(); interrotto = false; BS.u.giro.c = new AbortController(); const mio = ++gen;
   let esito = 'ok', rete = null;
   try {
-    if (!(await reteOk())) { esito = 'saltato'; try { if (BS.nativo.presente()) rete = (await BS.nativo.info()).rete || null; } catch (e) {} return; }
+    if (!(await reteOk())) { esito = 'saltato'; try { if (BS.nativo.presente()) rete = (await conTempo(BS.nativo.info(), 5000)).rete || null; } catch (e) {} return; }
     await fonte.sincOra().catch(e => A.ctx.erroreRete('ora del server', e));
     await BS.motore.giro(A.ctx);
     BS.lab.automatico(A.ctx);
     await BS.universi.aggiorna(A.ctx, A.deps).catch(e => A.ctx.erroreRete('universi', e));
   }
   catch (e) { A.ctx.log(null, '❌ errore: ' + (e && e.message || e), 'avviso'); }
-  finally { if (mio !== gen) return;   // giro abbandonato: quello nuovo è già partito, non tocco il suo stato
+  finally { if (mio !== gen) { try { BS.diagnosi.segnaGiro(A.S, {t: Date.now(), ms: Date.now() - giroInizio, esito: 'abbandonato', dietro: document.visibilityState !== 'visible'}); } catch (e) {} return; }   // giro abbandonato: quello nuovo è già partito, non tocco il suo stato
     if (interrotto) esito = 'interrotto'; BS.u.giro.c = null;
     try { BS.diagnosi.segnaGiro(A.S, {t: Date.now(), ms: Date.now() - giroInizio, esito, dietro: document.visibilityState !== 'visible', rete}); } catch (e) {}
     if (esito === 'saltato') { occupato = false; ultimoGiroT = Date.now(); UI.aggiorna(); return; }
@@ -204,6 +211,79 @@ if (car.avviso) UI.info('Attenzione', car.avviso);
   A.servizio().catch(e => A.ctx.log(null, '⚠️ servizio in sottofondo non avviato: ' + e.message, 'avviso'));
 })();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') A.giroOra(); });
-A.riavviaTimer();
-A.giroOra();
+
+// ================= 🧠 MOTORE NEL SERVIZIO =================
+// Nell'APK, se c'è Node.js (plugin Nodejs) e l'impostazione è accesa, i giri li fa il motore in Node.js (n96), che Android
+// non addormenta a schermo spento. La pagina diventa la dashboard: riceve lo stato, manda le modifiche (BS.specchio),
+// le righe di log e i comandi. Se il motore non risponde entro 30 s, la pagina lavora come prima (e glielo dice).
+const nodo = () => {
+  const c = globalThis.Capacitor; if (!c) return null;
+  const nome = ['Nodejs', 'CapacitorNodejs', 'NodeJS'].find(n => typeof c.isPluginAvailable === 'function' ? c.isPluginAvailable(n) : !!(c.Plugins && c.Plugins[n]));
+  if (!nome) return null;
+  try { if (typeof c.registerPlugin === 'function') return c.registerPlugin(nome); } catch (e) { /* già registrato */ }
+  return c.Plugins && c.Plugins[nome] || null;
+};
+function modoPagina(motivo) {
+  if (motivo) A.ctx.log(null, '⚠️ motore nel servizio non disponibile (' + motivo + '): i giri li fa la pagina, come prima', 'avviso');
+  A.riavviaTimer(); A.giroOra();
+}
+function avviaMotore() {
+  const nj = nodo();
+  if (!BS.nativo.presente() || !nj || A.S.impostazioni.telefono.motore === false) return false;
+  const giroPagina = A.giroOra, salvaPagina = A.salva, sostPagina = A.sostituisci, collegaPagina = A.collegaReale;
+  const M = A.motore = {attivo: false, ultimo: 0, giri: 0, rete: {}, info: () => ({nelServizio: M.attivo, node: M.node || null, versione: M.versione || null, ultimoStato: M.ultimo || null, giri: M.giri, avviato: M.avviato || null, wallet: M.wallet})};
+  M.manda = msg => { try { const p = nj.send({eventName: 'pagina', args: [msg]}); if (p && p.catch) p.catch(() => {}); } catch (e) { /* niente */ } };
+  A.motoreWallet = seg => { const b = BS.u.b64enc(seg); if (M.attivo) M.manda({tipo: 'wallet', seg: b}); else M.segInAttesa = b; };   // prima che il motore risponda: lo tengo un attimo e lo mando appena è pronto
+  let base = null, ciaoT = 0, abbandonato = false, salvaLocT = 0;
+  const ciao = async () => {
+    let locale = null; try { locale = await conTempo(BS.nativo.servizioLocale(), 5000); } catch (e) { /* niente */ }
+    let stato = null; try { stato = localStorage.getItem(BS.stato.CHIAVE); } catch (e) { /* niente */ }
+    M.manda({tipo: 'ciao', locale, visibile: document.visibilityState === 'visible', walletSalvato: storage.getItem('botsemplice.wallet') || '', stato});
+  };
+  function applicaStato(m) {
+    const N = JSON.parse(m.S);
+    Object.keys(A.S).forEach(k => { if (!(k in N)) delete A.S[k]; }); Object.assign(A.S, N);
+    BS.stato.completa(A.S); BS.specchio.riallinea(A.S); base = JSON.parse(m.S);
+    Object.assign(A.prezzi, m.prezzi || {}); M.rete = m.rete || {}; M.giri = m.giri || 0; M.avviato = m.avviato; M.wallet = !!m.wallet; M.ultimo = Date.now();
+    if (Date.now() - salvaLocT > 60e3) { salvaLocT = Date.now(); try { localStorage.setItem(BS.stato.CHIAVE, m.S); } catch (e) { /* niente */ } }   // copia di riserva nella pagina
+    UI.aggiorna(); if (UI.radarCampiona) UI.radarCampiona().then(() => {}, () => {});
+  }
+  function attiva() {
+    if (M.attivo) return; M.attivo = true;
+    clearInterval(A.timer);
+    A.giroOra = async () => M.manda({tipo: 'giro'});
+    A.riavviaTimer = () => {};
+    A.salva = () => { if (!base) return; const ops = BS.specchio.diff(base, A.S); if (ops.length) { M.manda({tipo: 'patch', ops}); base = JSON.parse(JSON.stringify(A.S)); }
+      if (A.S.impostazioni.telefono.motore === false) torna('spento da te nelle impostazioni'); };
+    const sovrascrivi = () => {   // le righe scritte dalla pagina vanno nel log del motore (le notifiche le fa il motore)
+      A.ctx.log = (bot, testo, tipo) => { BS.stato.log(A.S, A.ctx.ora(), bot, testo, tipo); M.manda({tipo: 'log', bot: bot ? bot.id : null, testo, tipoLog: tipo}); };
+      A.ctx.erroriRete = () => Object.keys(M.rete).filter(k => M.rete[k] && M.rete[k].ok === false);
+      A.ctx.statoRete = () => M.rete;
+    };
+    A.sostituisci = S => { A.S = S; collega(); sovrascrivi(); M.manda({tipo: 'sostituisci', stato: JSON.stringify(S)}); UI.render(); };
+    A.collegaReale = () => { collegaPagina(); if (!A.wallet) M.manda({tipo: 'wallet', blocca: true}); };
+    sovrascrivi();
+    document.addEventListener('visibilitychange', () => M.manda({tipo: 'visibile', v: document.visibilityState === 'visible'}));
+    if (M.segInAttesa) { M.manda({tipo: 'wallet', seg: M.segInAttesa}); M.segInAttesa = null; }
+    else if (A.wallet) A.ctx.log(null, '🔐 per far lavorare il motore nel servizio con soldi veri, blocca e sblocca il wallet una volta (la chiave resta nel telefono)', 'info');
+    UI.avvisa('🧠 motore nel servizio attivo: i bot lavorano anche a schermo spento', true);
+  }
+  nj.addListener('message', ev => {
+    if (!ev || ev.eventName !== 'motore') return; const m = (ev.args || [])[0] || {};
+    if (abbandonato) { if (m.tipo === 'stato' || m.tipo === 'pronto') M.manda({tipo: 'stop'}); return; }
+    if (m.tipo === 'pronto') { M.node = m.node; M.versione = m.versione; ciao(); }
+    else if (m.tipo === 'stato') { attiva(); try { applicaStato(m); } catch (e) { A.ctx.log(null, '⚠️ stato dal motore illeggibile: ' + e.message, 'avviso'); } }
+    else if (m.tipo === 'avviso') BS.stato.log(A.S, Date.now(), null, '🧠 ' + m.testo, 'avviso');
+  });
+  // finché il motore non risponde: «ciao» ogni 3 s; dopo 30 s si lavora dalla pagina
+  ciaoT = setInterval(() => { if (M.attivo) { clearInterval(ciaoT); return; } ciao(); }, 3000); ciao();
+  // ritorno alla pagina (motore muto, o spento da te): il motore si ferma («stop») e i giri li fa la pagina
+  function torna(motivo) {
+    if (abbandonato) return; clearInterval(ciaoT); abbandonato = true; M.manda({tipo: 'stop'}); A.motore = null;
+    A.giroOra = giroPagina; A.salva = salvaPagina; A.sostituisci = sostPagina; A.collegaReale = collegaPagina; collega(); A.salva(); modoPagina(motivo);
+  }
+  setTimeout(() => { if (!M.attivo) torna('nessuna risposta in 30 s'); }, 30e3);
+  return true;
+}
+if (!avviaMotore()) { A.riavviaTimer(); A.giroOra(); }
 })(globalThis.BS = globalThis.BS || {});

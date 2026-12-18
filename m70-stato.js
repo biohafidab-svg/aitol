@@ -26,6 +26,7 @@ function completa(S) {
   (S.bots || []).forEach(b => { if (b.universo) b.universo.lista = b.universo.lista.filter(x => x.sym !== PUMP_ERR); });
   if (S.binanceDi) delete S.binanceDi[PUMP_ERR.slice(4)];
   (S.bots || []).forEach(b => { if (b.regimeBtc !== 'lento' && b.regimeBtc !== 'rapido') b.regimeBtc = 'rapido'; });
+  if (S.semafori) Object.keys(S.semafori).forEach(m => { const x = S.semafori[m]; if (x && x.livello === 'rosso' && (x.motivi || []).some(t => /non trovato su Jupiter/.test(t))) delete S.semafori[m]; });   // vecchi 🔴 «non trovato» (es. PUMP): si ricontrollano
   if (!S.grassVia) { S.grassVia = true;   // GRASS non è su Binance: i bot la saltavano a ogni giro
     (S.bots || []).forEach(b => { if (b.universo && b.universo.tipo === 'eco') b.universo.lista = b.universo.lista.filter(x => x.sym !== 'sol:Grass7B4RdKfBCjTKgSqnXkqjwiGvQyFbuSCUJr3XXjs'); }); }
   if ((S.ecoV || 0) < 2) { S.ecoV = 2;   // nuovi token Solana dell'ecosistema: aggiunti UNA volta (se poi li togli, restano tolti)
@@ -60,6 +61,7 @@ function carica(storage, now) {
 const riserve = new WeakMap();   // ultima copia di riserva, per ogni storage
 function salva(storage, S, now) {
   const ultimaRiserva = riserve.get(storage) || 0;
+  S.tSalvato = now || Date.now();   // per sapere quale copia è più recente (motore nel servizio o pagina)
   if (BS.nomi) S.nomi = Object.fromEntries(Object.entries(BS.nomi).filter(([k]) => String(k).startsWith('sol:')));
   const t = JSON.stringify(S, (k, v) => k === '_visti' ? undefined : typeof v === 'bigint' ? v.toString() : v);   // un BigInt non deve mai bloccare il salvataggio
   storage.setItem(CHIAVE, t);

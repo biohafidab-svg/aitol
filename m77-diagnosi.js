@@ -39,7 +39,8 @@ function cron(S, t) {
 }
 function errore(S, chi, t) { const c = cron(S, t || Date.now()); c.err[chi] = (c.err[chi] || 0) + 1; }
 function segnaGiro(S, g) {
-  const c = cron(S, g.t); if (g.esito === 'saltato') c.saltati++; else if (g.esito === 'interrotto') c.interrotti++; else c.giri++;
+  const c = cron(S, g.t); if (g.esito === 'saltato') c.saltati++; else if (g.esito === 'interrotto') c.interrotti++; else if (g.esito === 'abbandonato') c.abbandonati = (c.abbandonati || 0) + 1; else c.giri++;
+  if (g.motore) c.motore = g.motore;
   c.msMax = Math.max(c.msMax, g.ms || 0); c.msTot += g.ms || 0; if (g.dietro) c.dietro++; if (g.rete) c.rete = g.rete;
 }
 function richiesta(host, ms, ok) {
@@ -127,7 +128,7 @@ function crea(S, extra) {
   const o = {
     app: 'AITOL · diagnosi per Claude', versione: extra.apk && extra.apk.versione || BS.VERSIONE, creato: new Date(extra.ora || Date.now()).toISOString(), apk: extra.apk || null,
     leggimi: 'pnlPct/mfe/mae in % dall\'ingresso (mfe = fin dove è salito, mae = fin dove è sceso); i = mercato all\'ingresso (rsi, vol = volume × media, distE20 = distanza dalla media 20 in ATR, atrPct, adx, regime, score, slipPct); so = slippage di uscita %; c = candele; dur = ms.',
-    mercato: S.mercato || {}, rete: extra.rete || null, sottofondo: extra.sottofondo || null,
+    mercato: S.mercato || {}, rete: extra.rete || null, sottofondo: extra.sottofondo || null, motore: extra.motore || null,
     impostazioni: S.impostazioni,
     bots: (S.bots || []).map(b => ({id: b.id, nome: b.nome, modo: b.modo, acceso: b.acceso, strategia: b.strategia, tf: b.tf, opp: b.opp, lungo: b.lungo, smart: b.smart,
       profilo: b.profilo ? Object.assign({}, b.profilo, {animale: BS.profili ? BS.profili.vicino(b.profilo.m || []).id : null, personalizzato: BS.profili ? BS.profili.personalizzato(b) : null}) : null,

@@ -21,6 +21,7 @@ BS.nativo = {
   richiesta: o => chiama('richiesta', o),
   presente, chiama, daNotificare,
   info: () => chiama('info'),
+  servizioLocale: () => chiama('servizioLocale'),
   avviaServizio: sec => chiama('avviaServizio', {periodoSec: sec}),
   fermaServizio: () => chiama('fermaServizio'),
   aggiornaServizio: (testo, sec, giroOk) => chiama('aggiornaServizio', Object.assign({testo, giroOk: !!giroOk}, sec ? {periodoSec: sec} : {})),

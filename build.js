@@ -17,4 +17,11 @@ if (errori.length) { console.error('❌ Build fermata:\n - ' + errori.join('\n -
 const html = pagina.replace('/*@@STILE@@*/', () => stile).replace('/*@@CODICE@@*/', () => pezzi.join('\n'));
 fs.mkdirSync(path.join(D, '_site'), {recursive: true});
 fs.writeFileSync(path.join(D, '_site', 'index.html'), html);
+// 🧠 MOTORE NEL SERVIZIO: gli stessi moduli del motore (m00–m79, niente grafica) + n96 in _site/nodejs/ (Node.js dentro l'APK)
+const motore = moduli.filter(f => /^m[0-7]\d-/.test(f)).concat(fs.readdirSync(D).filter(f => /^n\d\d-.+\.js$/.test(f)).sort());
+const codMotore = motore.map(f => { const t = fs.readFileSync(path.join(D, f), 'utf8'); try { new vm.Script(t, {filename: f}); } catch (e) { console.error('❌ ' + f + ': ' + e.message); process.exit(1); } return '/* ===== ' + f + ' ===== */\n' + t; }).join('\n');
+fs.mkdirSync(path.join(D, '_site', 'nodejs'), {recursive: true});
+fs.writeFileSync(path.join(D, '_site', 'nodejs', 'index.js'), "'use strict';\n" + codMotore);
+fs.writeFileSync(path.join(D, '_site', 'nodejs', 'package.json'), JSON.stringify({name: 'aitol-motore', version: '1.0.0', main: 'index.js', private: true}, null, 1));
+console.log('✅ _site/nodejs/index.js · motore ' + Math.round(codMotore.length / 1024) + ' KB · ' + motore.length + ' moduli');
 console.log('✅ _site/index.html · ' + Math.round(html.length / 1024) + ' KB · moduli: ' + moduli.join(', '));
