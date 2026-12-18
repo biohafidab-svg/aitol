@@ -930,6 +930,29 @@ P.push(
     const mot = JSON.parse(JSON.stringify(base)); BS.specchio.applica(mot, BS.specchio.diff(base, pag));
     atteso(mot.bots.length === 2 && mot.pacchetti.length === 1 && mot.bots[0].pacchetto === mot.pacchetti[0].id, 'pacchetto non arrivato al motore');
     return '16 bot · tetto 20 · rapporto · diagnosi · spegni · elimina · specchio';
+  }},
+  {nome: '📦 Pacchetto indipendente: «già in mano» non blocca i bot del pacchetto (in simulazione); tra bot normali sì', async fn() {
+    const {S, ctx} = BS.prove.ambiente({candele: {SOLUSDT: BS.prove.serie(300, 1)}, prezzi: {SOLUSDT: 100}});
+    const a = BS.prove.bot(S, {nome: 'Normale'}), p1 = BS.prove.bot(S, {nome: 'Pac 1'}), p2 = BS.prove.bot(S, {nome: 'Pac 2'}), n2 = BS.prove.bot(S, {nome: 'Normale 2'});
+    p1.pacchetto = p2.pacchetto = 'P1';
+    a.posizioni.push({id: 1, sym: 'SOLUSDT', tf: a.tf, qty: 1, costo: 100, entry: 100});
+    const c = BS.motore.conflitto;
+    atteso(c, 'BS.motore.conflitto non esportato');
+    atteso(!c(S, p1, 'SOLUSDT', null, a.tf), 'il bot del pacchetto non doveva essere bloccato dal bot normale');
+    p1.posizioni.push({id: 2, sym: 'SOLUSDT', tf: a.tf, qty: 1, costo: 100, entry: 100}); a.posizioni = [];
+    atteso(!c(S, p2, 'SOLUSDT', null, a.tf) && !c(S, a, 'SOLUSDT', null, a.tf), 'il pacchetto non deve bloccare né i suoi bot né i bot normali');
+    a.posizioni.push({id: 3, sym: 'SOLUSDT', tf: a.tf, qty: 1, costo: 100, entry: 100});
+    atteso(/già in mano/.test(c(S, n2, 'SOLUSDT', null, a.tf) || ''), 'tra bot normali la regola resta');
+    return 'pacchetto libero · bot normali ancora protetti';
+  }},
+  {nome: '↗️ Ordine limite sul supporto lontano: non si annulla subito; si annulla solo se il prezzo sale 1 ATR sopra quello di partenza', async fn() {
+    const H = 3600e3, c = BS.prove.piatte(200);
+    const prova = async prezzo => { const E = BS.prove.ambiente({candele: {SOLUSDT: c}, prezzi: {SOLUSDT: prezzo}}), b = BS.prove.bot(E.S, {ordine: 'limite'}); b.ultimaCandela.SOLUSDT = 1e15;
+      b.ordini.push({id: 900, sym: 'SOLUSDT', nome: 'SOL', livello: 95, p0: 100, t0: 199 * H + 1, scade: 1e18, toccato: false, sig: {livelli: {tipo: 'atr', slK: 1.5, tpK: 3}}, atr: 1, stopP: 93.5, tCandela: 198 * H, motivo: 'prova'});
+      await BS.motore.giro(E.ctx); return b; };
+    let b = await prova(100.5); atteso(b.ordini.length === 1, 'limite 5 ATR sotto il prezzo: non doveva essere annullato subito');
+    b = await prova(101.5); atteso(b.ordini.length === 0, 'salito di oltre 1 ATR sopra il prezzo di partenza: doveva annullare');
+    return 'resta in attesa · annulla solo se scappa davvero';
   }}
 );
 })(globalThis.BS = globalThis.BS || {});

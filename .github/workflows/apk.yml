@@ -27,7 +27,10 @@ jobs:
       - name: Prove del motore (se una fallisce, niente APK)
         run: node prove-node.js
       - name: Pagina unica
-        run: node build.js
+        run: |
+          sed -i "s/^BS.VERSIONE = '[0-9.]*';/BS.VERSIONE = '2.3.${GITHUB_RUN_NUMBER}';/" m00-base.js
+          grep -n "BS.VERSIONE" m00-base.js
+          node build.js
       - name: Progetto Android (Capacitor)
         run: |
           mkdir app && cd app

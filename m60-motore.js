@@ -30,6 +30,8 @@ function conflitto(S, bot, sym, mint, tf) {
   tf = tf || bot.tf;
   for (const b of S.bots) {
     if (b === bot || b.modo !== bot.modo) continue;
+    // 📦 i bot di un pacchetto (simulazione) sono indipendenti: non bloccano e non vengono bloccati, altrimenti il confronto è falsato
+    if (bot.modo !== 'reale' && (bot.pacchetto || b.pacchetto)) continue;
     // ogni posizione / ordine limite / ordine in verifica conta con il SUO timeframe (non con quello attuale del bot, che può essere cambiato)
     const voci = b.posizioni.concat(b.ordini, b.inCorso).filter(x => x.sym === sym || (mint && x.mint === mint));
     const x = bot.modo === 'reale' ? voci[0] : voci.find(v => (v.tf || b.tf) === tf);
@@ -40,7 +42,8 @@ function conflitto(S, bot, sym, mint, tf) {
 // tetto per crypto in simulazione: somma di tutti i bot simulati
 function oltreTetto(S, bot, sym, imp) {
   const t = S.impostazioni.tettoCryptoSim; if (bot.modo !== 'sim' || !(t > 0)) return null;
-  const gia = S.bots.filter(b => b.modo === 'sim').reduce((s, b) => s + b.posizioni.filter(p => p.sym === sym).reduce((a, p) => a + p.costo, 0) + b.inCorso.filter(o => o.sym === sym && o.lato === 'COMPRA').reduce((a, o) => a + (o.importo || 0), 0), 0);
+  if (bot.pacchetto) return null;   // 📦 pacchetto: indipendente dal tetto (prova a parte)
+  const gia = S.bots.filter(b => b.modo === 'sim' && !b.pacchetto).reduce((s, b) => s + b.posizioni.filter(p => p.sym === sym).reduce((a, p) => a + p.costo, 0) + b.inCorso.filter(o => o.sym === sym && o.lato === 'COMPRA').reduce((a, o) => a + (o.importo || 0), 0), 0);
   return gia + imp > t + 1e-9 ? 'tetto per ' + u.nome(sym) + ' raggiunto (' + u.usd(gia) + ' + ' + u.usd(imp) + ' > ' + u.usd(t) + ')' : null;
 }
 // REALE: aperto solo se almeno una strategia è CONFERMATA dal Lab, oppure con lo sblocco manuale (doppia conferma, in Avanzate)
@@ -257,7 +260,10 @@ async function giroBot(ctx, bot, prezzi, pausa, assente, fase, G) {
       const c = await candele(o.sym, o.tf || bot.tf);
       if ((c && c.some(k => k.t >= o.t0 && k.l <= o.livello)) || (p > 0 && p <= o.livello)) { o.toccato = true; ctx.salva(); }
     }
-    if (o.scade && !o.toccato && p > 0 && o.atr > 0 && p > o.livello + o.atr) { limiteOmbra(ctx, bot, o, 'scappati', p); via('↗️ ' + o.nome + ': prezzo scappato a ' + u.prezzo(p) + ' (+1 ATR sopra il limite ' + u.prezzo(o.livello) + ') → ordine annullato, posto libero'); continue; }
+    // «scappato» = salito di 1 ATR sopra il prezzo di QUANDO è stato messo l'ordine (non sopra il limite: un limite sul supporto
+    // sta spesso più di 1 ATR sotto il prezzo fin dall'inizio, e veniva annullato dopo pochi secondi senza mai poter essere eseguito)
+    const base = Math.max(o.livello, o.p0 > 0 ? o.p0 : 0);
+    if (o.scade && !o.toccato && p > 0 && o.atr > 0 && p > base + o.atr) { limiteOmbra(ctx, bot, o, 'scappati', p); via('↗️ ' + o.nome + ': prezzo scappato a ' + u.prezzo(p) + ' (+1 ATR sopra ' + (base > o.livello ? 'il prezzo di quando è stato messo l\'ordine, ' + u.prezzo(base) : 'il limite ' + u.prezzo(o.livello)) + ') → ordine annullato, posto libero'); continue; }
     if (!o.toccato || blocco || O().bloccata(bot, o.sym)) continue;
     if (soloCrollo && pausa && !(o.sig && o.sig.strategia === 'crollo')) continue;   // 🦎 in pausa BTC compra solo gli ordini del crollo
     const max = o.livello * (1 + bot.ordine.tolPct / 100);
