@@ -49,7 +49,7 @@ public class AitolNativo extends Plugin {
     private static final String PREF = "aitol_ks";
 
     @Override
-    public void load() { io = this; }
+    public void load() { io = this; try { Sveglia.programma(getContext()); } catch (Exception ignored) { } }
 
     // chiamato dal servizio a ogni battito: fa fare un giro al bot nella pagina
     static void giro() {
@@ -175,8 +175,6 @@ public class AitolNativo extends Plugin {
         }
     }
 
-    @Override
-    public void load() { try { Sveglia.programma(getContext()); } catch (Exception ignored) { } }
 
     // ---------- 📱 scorciatoie alle impostazioni di Android/Xiaomi ----------
     @PluginMethod
