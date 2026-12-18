@@ -46,10 +46,10 @@ jobs:
           grep -rhoE '@CapacitorPlugin\(name *= *"[^"]+"' $P/android/src | head -3 || true
           grep -rnE 'notifyListeners\(' $P/android/src | head -5 || true
           grep -rnE '"(eventName|args)"' $P/android/src | head -8 || true
-          find $P/android -path '*builtin_modules*' | head -10
-          for f in $(find $P/android -path '*builtin_modules/bridge*' -name '*.js' | head -2); do echo "== $f"; cat "$f"; done
-          grep -rnE 'SendOptions|toJSONString|JSONArray|new JSONObject|channel' $P/android/src/main/java/io/capawesome/capacitorjs/plugins/nodejs/Nodejs.java | head -20 || true
-          grep -rnE 'datadir|channel\.(on|post|send)|function post|post\(' $(find $P -iname '*bridge*.js' -not -path '*/node_modules/*' | head -3) 2>/dev/null | head -20 || true
+          find $P -type f \( -iname '*.js' -o -iname '*.cjs' \) -not -path '*/node_modules/*' -not -path '*/dist/*' | head -20
+          for f in $(grep -rlE "datadir" $P --include=*.js -l 2>/dev/null | grep -v node_modules | head -3); do echo "== $f"; head -c 6000 "$f"; done
+          sed -n 70,100p $P/android/src/main/java/io/capawesome/capacitorjs/plugins/nodejs/Nodejs.java
+          sed -n 140,170p $P/android/src/main/java/io/capawesome/capacitorjs/plugins/nodejs/Nodejs.java
       - name: Chiave di firma
         run: |
           if [ -n "$AITOL_KS_PASS" ]; then
