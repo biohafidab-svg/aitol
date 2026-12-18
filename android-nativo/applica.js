@@ -44,6 +44,8 @@ g += '\n// --- AITOL ---\nandroid {\n' +
   '    defaultConfig {\n        versionCode Integer.parseInt(System.getenv("GITHUB_RUN_NUMBER") ?: "1")\n        versionName "2.3." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")\n    }\n' +
   (firma ? '    signingConfigs {\n        aitol {\n            storeFile file(System.getenv("AITOL_KS_FILE"))\n            storePassword System.getenv("AITOL_KS_PASS")\n            keyAlias "aitol"\n            keyPassword System.getenv("AITOL_KS_PASS")\n        }\n    }\n' +
     '    buildTypes {\n        release {\n            signingConfig signingConfigs.aitol\n            minifyEnabled false\n        }\n    }\n' : '') +
-  '    lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\n';
+  '    lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n' +
+  // 🧠 Node.js nell'APK: solo telefoni a 64 bit (arm64, quasi tutti) e librerie compresse nell'APK (da ~370 MB a ~40 MB da scaricare)
+  '    defaultConfig { ndk { abiFilters "arm64-v8a" } }\n    packaging { jniLibs { useLegacyPackaging true } }\n}\n';
 scrivi(gr, g);
 console.log('✓ codice nativo AITOL applicato' + (firma ? ' · firma fissa' : ' · SENZA firma fissa (manca il segreto AITOL_KS_PASS)'));
