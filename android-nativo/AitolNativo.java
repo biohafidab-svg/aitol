@@ -49,7 +49,67 @@ public class AitolNativo extends Plugin {
     private static final String PREF = "aitol_ks";
 
     @Override
-    public void load() { io = this; try { Sveglia.programma(getContext()); } catch (Exception ignored) { } }
+    public void load() { io = this; appCtx = getContext().getApplicationContext(); try { Sveglia.programma(getContext()); } catch (Exception ignored) { } }
+
+    // ---------- 🧠 servizi Android per il MOTORE NEL SERVIZIO (Node.js) ----------
+    // Piccolo server solo su 127.0.0.1 (nessun altro dispositivo lo raggiunge), protetto da un token casuale che conosce solo l'app.
+    // Il motore lo usa per: notifiche, testo della notifica fissa e «giro completato» (per la sveglia). Niente wallet qui.
+    static volatile Context appCtx;
+    static volatile java.net.ServerSocket server;
+    static volatile String token;
+    static synchronized void avviaServerLocale() throws Exception {
+        if (server != null && !server.isClosed()) return;
+        byte[] r = new byte[24]; new java.security.SecureRandom().nextBytes(r);
+        token = Base64.encodeToString(r, Base64.NO_WRAP | Base64.URL_SAFE);
+        server = new java.net.ServerSocket(0, 16, java.net.InetAddress.getByName("127.0.0.1"));
+        Thread t = new Thread(() -> {
+            while (server != null && !server.isClosed()) {
+                try { final java.net.Socket so = server.accept(); new Thread(() -> serviLocale(so)).start(); } catch (Exception e) { if (server == null || server.isClosed()) break; }
+            }
+        }, "aitol-locale");
+        t.setDaemon(true); t.start();
+    }
+    static void serviLocale(java.net.Socket so) {
+        try {
+            so.setSoTimeout(5000);
+            java.io.BufferedInputStream in = new java.io.BufferedInputStream(so.getInputStream());
+            String riga = leggiRiga(in); if (riga == null) { so.close(); return; }
+            String percorso = riga.split(" ").length > 1 ? riga.split(" ")[1] : "/";
+            int lung = 0; String tk = "";
+            String h;
+            while ((h = leggiRiga(in)) != null && !h.isEmpty()) {
+                int i = h.indexOf(':'); if (i < 0) continue;
+                String n = h.substring(0, i).trim().toLowerCase(), v = h.substring(i + 1).trim();
+                if (n.equals("content-length")) lung = Math.min(65536, Integer.parseInt(v)); else if (n.equals("x-aitol")) tk = v;
+            }
+            byte[] corpo = new byte[lung]; int letti = 0; while (letti < lung) { int n = in.read(corpo, letti, lung - letti); if (n < 0) break; letti += n; }
+            int st = 200; String out = "{\"ok\":true}";
+            if (token == null || !token.equals(tk)) { st = 403; out = "{\"ok\":false}"; }
+            else {
+                JSONObject j = new JSONObject(lung > 0 ? new String(corpo, 0, letti, StandardCharsets.UTF_8) : "{}");
+                Context c = appCtx;
+                if (percorso.startsWith("/notifica") && c != null) ServizioBot.notificaOperazione(c, j.optString("titolo", "AITOL"), j.optString("testo", ""));
+                else if (percorso.startsWith("/servizio")) {
+                    if (j.has("testo")) ServizioBot.testo = j.optString("testo", "");
+                    if (j.optBoolean("giroOk", false)) { ServizioBot.ultimoGiroOk = System.currentTimeMillis(); ServizioBot.allarmeGiri = false;
+                        if (c != null) c.getSharedPreferences("aitol_servizio", Context.MODE_PRIVATE).edit().putLong("giroOk", ServizioBot.ultimoGiroOk).putLong("giriMotore", c.getSharedPreferences("aitol_servizio", Context.MODE_PRIVATE).getLong("giriMotore", 0) + 1).apply(); }
+                } else { st = 404; out = "{\"ok\":false}"; }
+            }
+            byte[] b = out.getBytes(StandardCharsets.UTF_8);
+            OutputStream o = so.getOutputStream();
+            o.write(("HTTP/1.1 " + st + " OK\r\nContent-Type: application/json\r\nContent-Length: " + b.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8)); o.write(b); o.flush();
+        } catch (Exception ignored) { } finally { try { so.close(); } catch (Exception ignored) { } }
+    }
+    static String leggiRiga(java.io.InputStream in) throws java.io.IOException {
+        StringBuilder sb = new StringBuilder(); int c;
+        while ((c = in.read()) >= 0) { if (c == '\n') break; if (c != '\r') sb.append((char) c); if (sb.length() > 8192) break; }
+        return c < 0 && sb.length() == 0 ? null : sb.toString();
+    }
+    @PluginMethod
+    public void servizioLocale(PluginCall call) {
+        try { avviaServerLocale(); JSObject r = new JSObject(); r.put("porta", server.getLocalPort()); r.put("token", token); call.resolve(r); }
+        catch (Exception e) { call.reject("servizi locali non avviati: " + e.getMessage()); }
+    }
 
     // chiamato dal servizio a ogni battito: fa fare un giro al bot nella pagina
     static void giro() {
@@ -78,7 +138,8 @@ public class AitolNativo extends Plugin {
         SharedPreferences sv = ctx().getSharedPreferences("aitol_servizio", Context.MODE_PRIVATE);
         r.put("battiti", sv.getLong("n", 0)); r.put("ultimoBattito", sv.getLong("t", 0)); r.put("avvioServizio", sv.getLong("avvio", 0)); r.put("avviiServizio", sv.getLong("avvii", 0));
         r.put("produttore", Build.MANUFACTURER);
-        r.put("sopra", Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(ctx()));   // «mostra sopra altre app»: serve alla sveglia per riaprire l'app
+        r.put("sopra", Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(ctx()));
+        r.put("giriMotore", sv.getLong("giriMotore", 0));   // «mostra sopra altre app»: serve alla sveglia per riaprire l'app
         r.put("sveglie", sv.getLong("sveglie", 0)); r.put("ultimaSveglia", sv.getLong("svegliaT", 0));
         r.put("rianimazioni", sv.getLong("rianimazioni", 0)); r.put("ultimaRianimazione", sv.getLong("rianimazioneT", 0)); r.put("motivoRianimazione", sv.getString("rianimazioneMotivo", ""));
         // 🔎 PERCHÉ ANDROID HA CHIUSO L'APP: motivi ufficiali delle ultime chiusure (Android 11+)

@@ -39,7 +39,7 @@ BS.impostazioniBase = () => ({
   iniettate: [],                                        // strategie iniettate (regole JSON, mai codice)
   guidaFatta: false,
   nateReale: false, tettoNate: 5,
-  telefono: {sottofondo: true, notifiche: 'reale'},
+  telefono: {sottofondo: true, notifiche: 'reale', motore: true},   // motore: 🧠 i giri li fa Node.js nel servizio Android (non la pagina)
   strategieSpente: [], labAuto: true,                   // strategie spente (pagina STRATEGIE) · Lab automatico in simulazione     // solo APK: servizio Android e notifiche del telefono
   aspetto: {},                                          // solo grafica (m88)                       // nuove nate in reale: solo con sblocco apposito, $ massimi per token
   reale: {rpc: 'https://api.mainnet-beta.solana.com', jupKey: '', sbloccoManuale: false, keystore: false, protezioneJup: true, riservaSol: 0.02,

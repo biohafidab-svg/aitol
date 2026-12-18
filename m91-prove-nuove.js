@@ -841,5 +841,49 @@ P.push(
     atteso(!b.ordini.length && om.some(o => o.cat === 'scappati') && om.some(o => o.cat === 'scappati → a mercato' && o.attiva && o.p === 103), 'ombre: ' + JSON.stringify(om.map(o => [o.cat, o.attiva, o.p])));
     return 'scappato: seguito al livello e a mercato (103)';
   }}
+,
+  {nome: '🪞 Specchio: la pagina manda solo le differenze; il motore le applica senza perdere quello che ha fatto nel frattempo', async fn() {
+    const {S} = BS.prove.ambiente({}); const b1 = BS.prove.bot(S, {nome: 'A'}), b2 = BS.prove.bot(S, {nome: 'B'});
+    S.diario = [{t: 1, p: 1}];
+    const base = JSON.parse(JSON.stringify(S)), pag = JSON.parse(JSON.stringify(S)), mot = JSON.parse(JSON.stringify(S));
+    // pagina: cambia un'impostazione del bot A, toglie B, aggiunge C, scrive nel diario e nel log
+    pag.bots[0].soldi.importo = 77; pag.bots = pag.bots.filter(x => x.nome !== 'B'); pag.bots.push(Object.assign(JSON.parse(JSON.stringify(b1)), {id: 99, nome: 'C'}));
+    pag.diario.push({t: 2, p: 2}); pag.log.push({t: 5, testo: 'dalla pagina'}); pag.seq = 3;
+    // motore, nel frattempo: compra con A, scrive nel log e nel diario, seq più alto
+    mot.bots[0].posizioni.push({id: 50, sym: 'SOLUSDT'}); mot.log.push({t: 6, testo: 'dal motore'}); mot.diario.push({t: 3, p: 3}); mot.seq = 60;
+    const ops = BS.specchio.diff(base, pag);
+    atteso(!ops.some(o => o.p[0] === 'log'), 'il log non deve passare dallo specchio');
+    BS.specchio.applica(mot, ops);
+    const A = mot.bots.find(x => x.nome === 'A');
+    atteso(A.soldi.importo === 77 && A.posizioni.length === 1, 'A: importo nuovo e posizione del motore conservata');
+    atteso(!mot.bots.some(x => x.nome === 'B') && mot.bots.some(x => x.id === 99), 'B tolto, C aggiunto');
+    atteso(mot.diario.length === 3 && mot.log.some(l => l.testo === 'dal motore') && mot.seq === 60, 'diario in coda, log e seq del motore intatti: ' + JSON.stringify([mot.diario.length, mot.seq]));
+    return ops.length + ' operazioni · niente perso';
+  }},
+  {nome: '🧠 Motore nel servizio (Node): parte solo dopo il «ciao» della pagina, adotta lo stato più recente, applica le modifiche, salva su file, si ferma con «stop»', async fn() {
+    if (typeof require !== 'function' || !BS.creaMotoreNode) return 'solo su Node (prove del computer)';
+    const fs = require('fs'), os = require('os'), path = require('path'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aitol-'));
+    const {S, ctx} = BS.prove.ambiente({candele: {SOLUSDT: BS.prove.serie(300, 1)}, prezzi: {SOLUSDT: 100}}); BS.prove.bot(S, {nome: 'A'}); S.tSalvato = 5e12;
+    const fonte = Object.assign(ctx.fonte, {ping: async () => true, sincOra: async () => {}});
+    const posta = [], gestori = {}, canale = {on: (e, f) => { gestori[e] = f; }, post: (e, m) => posta.push(m)};
+    const M = BS.creaMotoreNode({canale, dir, fonte, deps: {tok: {}, jup: {}, rpc: {}}, avvia: false});
+    try {
+      await M.giroOra(); atteso(M.giri === 0, 'prima del ciao non deve fare giri');
+      await M.ricevi({tipo: 'ciao', visibile: true, stato: JSON.stringify(S), walletSalvato: ''});
+      atteso(M.S.bots.length === 1 && M.S.bots[0].nome === 'A', 'doveva adottare lo stato più recente della pagina');
+      for (let k = 0; k < 50 && M.occupato; k++) await new Promise(r => setTimeout(r, 20));
+      const st = posta.filter(m => m.tipo === 'stato'); atteso(st.length >= 1, 'doveva mandare lo stato alla pagina');
+      const base = JSON.parse(st[st.length - 1].S), pag = JSON.parse(st[st.length - 1].S); pag.bots[0].soldi.importo = 33;
+      await M.ricevi({tipo: 'patch', ops: BS.specchio.diff(base, pag)});
+      atteso(M.S.bots[0].soldi.importo === 33, 'modifica della pagina non applicata');
+      const salvato = JSON.parse(fs.readFileSync(path.join(dir, 'stato', encodeURIComponent(BS.stato.CHIAVE) + '.json'), 'utf8'));
+      atteso(salvato.bots[0].soldi.importo === 33, 'stato non salvato su file');
+      await M.ricevi({tipo: 'log', bot: M.S.bots[0].id, testo: '▶️ dalla pagina', tipoLog: 'info'}); atteso(M.S.log.some(l => /dalla pagina/.test(l.testo)), 'riga di log della pagina mancante');
+      await M.ricevi({tipo: 'stop'}); const g0 = M.giri; await M.giroOra(); atteso(M.giri === g0, 'dopo «stop» non deve fare giri');
+      const M2 = BS.creaMotoreNode({canale: {on: () => {}, post: () => {}}, dir, fonte, deps: {tok: {}, jup: {}, rpc: {}}, avvia: false});
+      atteso(M2.S.bots[0].soldi.importo === 33, 'al riavvio doveva ritrovare lo stato dal file');
+    } finally { M.ferma(); }
+    return 'ciao → stato · patch → salvato · stop · riavvio dal file';
+  }}
 );
 })(globalThis.BS = globalThis.BS || {});

@@ -118,7 +118,9 @@ Object.assign(UI.azioni, {
     const A = BS.app, bl = BS.wallet.salvato(A.storage), p = pw('wPw');
     try { A.wallet = await BS.wallet.sblocca(bl, p); } catch (e) { UI.avvisa(e.message); return; }
     try { const g = await A.deps.rpc.genesi(); if (g !== BS.reale.GENESIS) { A.wallet = null; UI.info('Nodo sbagliato', 'Il nodo RPC impostato non è Solana mainnet: wallet richiuso. Controlla Impostazioni → Avanzate → Reale.'); UI.render(); return; } } catch (e) { UI.avvisa('Nodo RPC non raggiungibile: ' + e.message); }
-    A.collegaReale(); A.ctx.log(null, '🔓 wallet sbloccato', 'info'); UI.render(); aggiornaSaldi(true); A.giroOra();
+    A.collegaReale(); A.ctx.log(null, '🔓 wallet sbloccato', 'info'); UI.render(); aggiornaSaldi(true);
+    if (A.motore) { try { const sg = await BS.wallet.decifra(bl, p); A.motoreWallet(sg); sg.fill(0); } catch (e) { UI.avvisa('motore nel servizio: ' + e.message); } }   // 🧠 il motore riceve la chiave dentro il telefono
+    A.giroOra();
   },
   wBlocca: () => { const A = BS.app; A.wallet = null; A.collegaReale(); A.ctx.log(null, '🔐 wallet bloccato: il reale è fermo', 'info'); UI.render(); },
   wSaldi: () => aggiornaSaldi(true),
