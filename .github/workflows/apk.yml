@@ -39,6 +39,15 @@ jobs:
           node -e "const fs=require('fs');const f=['capacitor.config.json','capacitor.config.ts'].find(x=>fs.existsSync(x));let c={appId:'it.aitol.app',appName:'AITOL',webDir:'www'};if(f==='capacitor.config.json')c=JSON.parse(fs.readFileSync(f));if(f&&f!=='capacitor.config.json')fs.unlinkSync(f);c.plugins=Object.assign({},c.plugins,{Nodejs:{nodeDir:'nodejs',startMode:'auto'}});fs.writeFileSync('capacitor.config.json',JSON.stringify(c,null,2));console.log(JSON.stringify(c))"
           npx cap add android
           npx cap sync android
+      - name: Controllo del plugin Node.js (nomi ed eventi)
+        working-directory: app
+        run: |
+          P=node_modules/@capawesome/capacitor-nodejs
+          grep -rhoE '@CapacitorPlugin\(name *= *"[^"]+"' $P/android/src | head -3 || true
+          grep -rnE 'notifyListeners\(' $P/android/src | head -5 || true
+          grep -rnE '"(eventName|args)"' $P/android/src | head -8 || true
+          find $P -iname '*bridge*' -not -path '*/node_modules/*' | head -10
+          grep -rnE 'datadir|channel\.(on|post|send)|function post|post\(' $(find $P -iname '*bridge*.js' -not -path '*/node_modules/*' | head -3) 2>/dev/null | head -20 || true
       - name: Chiave di firma
         run: |
           if [ -n "$AITOL_KS_PASS" ]; then
@@ -64,6 +73,7 @@ jobs:
           BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
           "$BT/apksigner" verify "$GITHUB_WORKSPACE/$AITOL_APK" && echo "✓ APK firmato e valido"
           "$BT/apksigner" verify --print-certs "$GITHUB_WORKSPACE/$AITOL_APK" | head -4 || true
+          unzip -l "$GITHUB_WORKSPACE/$AITOL_APK" | grep -E "libnode|public/nodejs/|capacitor.config" | head -10 || true
       - uses: actions/upload-artifact@v4
         with:
           name: AITOL-apk
