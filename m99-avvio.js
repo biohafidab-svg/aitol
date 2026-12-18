@@ -83,6 +83,16 @@ async function diagnosiSottofondo(rientro) {
   if (!BS.nativo.presente() || !A.S.impostazioni.telefono.sottofondo) return;
   let inf; try { inf = await BS.nativo.info(); } catch (e) { return; }
   UI.V.nativoInfo = inf;
+  // 🔎 chiusure dell'app registrate da Android (motivo ufficiale) e ⏰ interventi della sveglia, ognuno una volta sola nel log
+  try {
+    const visto = +(localStorage.getItem('aitol_chiusuraVista') || 0), quando = t => new Date(t).toLocaleString('it-IT', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
+    const nuove = (inf.chiusure || []).filter(x => x.t > visto).sort((a, b) => a.t - b.t);
+    nuove.forEach(x => A.ctx.log(null, '🔎 Android ha chiuso AITOL il ' + quando(x.t) + ': ' + x.motivo + (x.dettaglio ? ' (' + x.dettaglio + ')' : '') + (x.memoriaKb ? ' · memoria usata ' + Math.round(x.memoriaKb / 1024) + ' MB' : ''), x.codice === 10 || x.codice === 11 || x.codice === 16 ? 'info' : 'avviso'));
+    const vr = +(localStorage.getItem('aitol_rianimazioneVista') || 0);
+    if (inf.ultimaRianimazione > vr) A.ctx.log(null, '⏰ la sveglia di Android è intervenuta il ' + quando(inf.ultimaRianimazione) + ' (' + (inf.motivoRianimazione || '?') + ')' + (inf.sopra ? ' e ha riaperto l\'app' : ' · per riaprire l\'app da sola serve il permesso «mostra sopra altre app»'), 'avviso');
+    localStorage.setItem('aitol_chiusuraVista', String(Math.max(visto, ...(inf.chiusure || []).map(x => x.t), 0)));
+    localStorage.setItem('aitol_rianimazioneVista', String(Math.max(vr, inf.ultimaRianimazione || 0)));
+  } catch (e) { /* niente */ }
   if (rientro && infoPrima) {
     const giri = +(localStorage.getItem('aitol_giriFatti') || 0) - (infoPrima.giri || 0), dur = +(localStorage.getItem('aitol_giroDurata') || 0);
     const nb = inf.battiti - infoPrima.battiti, ug = +(localStorage.getItem('aitol_giroServ') || 0), f = t => t ? new Date(t).toLocaleTimeString('it-IT', {hour: '2-digit', minute: '2-digit'}) : '—';

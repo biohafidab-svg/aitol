@@ -78,6 +78,23 @@ public class AitolNativo extends Plugin {
         SharedPreferences sv = ctx().getSharedPreferences("aitol_servizio", Context.MODE_PRIVATE);
         r.put("battiti", sv.getLong("n", 0)); r.put("ultimoBattito", sv.getLong("t", 0)); r.put("avvioServizio", sv.getLong("avvio", 0)); r.put("avviiServizio", sv.getLong("avvii", 0));
         r.put("produttore", Build.MANUFACTURER);
+        r.put("sopra", Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(ctx()));   // «mostra sopra altre app»: serve alla sveglia per riaprire l'app
+        r.put("sveglie", sv.getLong("sveglie", 0)); r.put("ultimaSveglia", sv.getLong("svegliaT", 0));
+        r.put("rianimazioni", sv.getLong("rianimazioni", 0)); r.put("ultimaRianimazione", sv.getLong("rianimazioneT", 0)); r.put("motivoRianimazione", sv.getString("rianimazioneMotivo", ""));
+        // 🔎 PERCHÉ ANDROID HA CHIUSO L'APP: motivi ufficiali delle ultime chiusure (Android 11+)
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.app.ActivityManager am = (android.app.ActivityManager) ctx().getSystemService(Context.ACTIVITY_SERVICE);
+                JSONArray ch = new JSONArray();
+                for (android.app.ApplicationExitInfo x : am.getHistoricalProcessExitReasons(ctx().getPackageName(), 0, 10)) {
+                    JSONObject o = new JSONObject();
+                    o.put("t", x.getTimestamp()); o.put("motivo", motivoChiusura(x.getReason())); o.put("codice", x.getReason());
+                    o.put("dettaglio", x.getDescription() == null ? "" : x.getDescription()); o.put("importanza", x.getImportance()); o.put("memoriaKb", x.getPss());
+                    ch.put(o);
+                }
+                r.put("chiusure", ch);
+            }
+        } catch (Exception ignored) { }
         // stato della rete e del risparmio energetico visto da Android (per capire perché la rete non risponde in sottofondo)
         try {
             JSObject rete = new JSObject();
@@ -108,6 +125,7 @@ public class AitolNativo extends Plugin {
     public void avviaServizio(PluginCall call) {
         int sec = call.getInt("periodoSec", 20);
         ServizioBot.periodoMs = Math.max(10, Math.min(300, sec)) * 1000L;
+        ctx().getSharedPreferences("aitol_servizio", Context.MODE_PRIVATE).edit().putBoolean("attesa", true).apply(); Sveglia.programma(ctx());
         Intent i = new Intent(ctx(), ServizioBot.class);
         ContextCompat.startForegroundService(ctx(), i);
         call.resolve();
@@ -116,13 +134,15 @@ public class AitolNativo extends Plugin {
     @PluginMethod
     public void fermaServizio(PluginCall call) {
         ctx().stopService(new Intent(ctx(), ServizioBot.class));
+        ctx().getSharedPreferences("aitol_servizio", Context.MODE_PRIVATE).edit().putBoolean("attesa", false).apply();
         call.resolve();
     }
 
     @PluginMethod
     public void aggiornaServizio(PluginCall call) {
         ServizioBot.testo = call.getString("testo", "");
-        if (Boolean.TRUE.equals(call.getBoolean("giroOk", false))) { ServizioBot.ultimoGiroOk = System.currentTimeMillis(); ServizioBot.allarmeGiri = false; }
+        if (Boolean.TRUE.equals(call.getBoolean("giroOk", false))) { ServizioBot.ultimoGiroOk = System.currentTimeMillis(); ServizioBot.allarmeGiri = false;
+            ctx().getSharedPreferences("aitol_servizio", Context.MODE_PRIVATE).edit().putLong("giroOk", ServizioBot.ultimoGiroOk).apply(); }
         Integer sec = call.getInt("periodoSec");
         if (sec != null) ServizioBot.periodoMs = Math.max(10, Math.min(300, sec)) * 1000L;
         ServizioBot s = ServizioBot.attivo;
@@ -142,6 +162,38 @@ public class AitolNativo extends Plugin {
             ctx().startActivity(i);
         }
         call.resolve();
+    }
+
+    static String motivoChiusura(int c) {
+        switch (c) {
+            case 1: return "chiusa da sé"; case 2: return "chiusa dal sistema (segnale)"; case 3: return "memoria insufficiente";
+            case 4: return "crash"; case 5: return "crash nativo"; case 6: return "non rispondeva (ANR)"; case 7: return "avvio fallito";
+            case 8: return "permesso cambiato"; case 9: return "troppe risorse usate"; case 10: return "chiusa dall'utente o dalla pulizia";
+            case 11: return "fermata dall'utente (Arresta)"; case 12: return "dipendenza chiusa"; case 13: return "altro motivo";
+            case 14: return "congelata dal sistema"; case 15: return "stato del pacchetto cambiato"; case 16: return "aggiornamento dell'app";
+            default: return "sconosciuto";
+        }
+    }
+
+    @Override
+    public void load() { try { Sveglia.programma(getContext()); } catch (Exception ignored) { } }
+
+    // ---------- 📱 scorciatoie alle impostazioni di Android/Xiaomi ----------
+    @PluginMethod
+    public void apriImpostazione(PluginCall call) {
+        String tipo = call.getString("tipo", "app"), pkg = ctx().getPackageName();
+        Intent i = null;
+        try {
+            if ("sopra".equals(tipo) && Build.VERSION.SDK_INT >= 23) i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + pkg));
+            else if ("notifiche".equals(tipo) && Build.VERSION.SDK_INT >= 26) i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg);
+            else if ("autostart".equals(tipo)) { i = new Intent(); i.setComponent(new android.content.ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")); }
+            else if ("xiaomi".equals(tipo)) { i = new Intent("miui.intent.action.APP_PERM_EDITOR"); i.setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity"); i.putExtra("extra_pkgname", pkg); }
+            if (i != null) { i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); ctx().startActivity(i); call.resolve(); return; }
+        } catch (Exception ignored) { }
+        try {   // ripiego: la pagina dell'app nelle impostazioni di Android
+            Intent d = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg)); d.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); ctx().startActivity(d);
+            JSObject r = new JSObject(); r.put("ripiego", true); call.resolve(r);
+        } catch (Exception e) { call.reject("impostazione non disponibile su questo telefono"); }
     }
 
     // ---------- 🖥 modalità postazione: schermo sempre acceso al minimo della luminosità ----------

@@ -209,6 +209,12 @@ async function giroBot(ctx, bot, prezzi, pausa, assente, fase, G) {
       for (let j = 0; j < c.length; j++) {
         const k = c[j]; if (k.t < pos.t || k.t <= pos.lastCandleT) continue;   // solo candele iniziate DOPO l'acquisto
         pos.lastCandleT = k.t;
+        if (assente && bot.modo !== 'reale') {   // ⏪ SIMULATO ONESTO: app chiusa → come avrebbe fatto la protezione su Jupiter (stop e obiettivo FERMI, nessun trailing/pareggio)
+          const sl = pos.stop, ob = pos.obLibero ? Infinity : pos.obiettivo;
+          if (k.l <= sl) { why = 'stop · ⏪ ricostruita (app chiusa: come lo stop su Jupiter)'; px = Math.min(sl, k.o); break; }
+          if (k.h >= ob) { why = 'obiettivo · ⏪ ricostruita (app chiusa)'; px = Math.max(ob, k.o); break; }
+          pos.candele++; continue;
+        }
         const r = X().suCandela(pos, k, Up, false);
         if (r) { why = r.motivo; px = assente ? p : r.px; break; }           // app chiusa: si vende al prezzo di adesso (come farebbe il reale)
         pos.candele++;
@@ -323,7 +329,7 @@ async function giroBot(ctx, bot, prezzi, pausa, assente, fase, G) {
       const lim = u.num(x.sig.livello) ? x.sig.livello : x.A.close - bot.ordine.distAtr * x.A.atr; if (!(lim > 0)) continue;
       if (x.p > 0 && x.p <= lim) { vivo(); await compra(ctx, bot, {sym, nome, mint: x.it.mint, dec: x.it.dec, tf: x.tf, sig: x.sig, atr: x.A.atr, tCandela: x.A.t, motivo: x.sig.motivo, ind: indDi(x.A, x.sig), liq: x.it.liq, reg: camDi(bot, x.A, S)}, x.p); continue; }
       const sm = BS.config.scadenzaMs(bot.ordine, x.tf), lvL = X().livelliIniziali(bot.uscite, x.sig, lim, x.A.atr);
-      const o = {id: S.seq++, sym, nome, mint: x.it.mint, dec: x.it.dec, tf: x.tf, livello: lim, t0: now, scade: sm ? now + sm : null, stopP: lvL ? lvL.stop : null, toccato: false, sig: x.sig, atr: x.A.atr, tCandela: x.A.t, motivo: x.sig.motivo, ind: indDi(x.A, x.sig), liq: x.it.liq, reg: camDi(bot, x.A, S)};
+      const o = {id: S.seq++, sym, nome, mint: x.it.mint, dec: x.it.dec, tf: x.tf, livello: lim, p0: x.p || x.A.close, t0: now, scade: sm ? now + sm : null, stopP: lvL ? lvL.stop : null, toccato: false, sig: x.sig, atr: x.A.atr, tCandela: x.A.t, motivo: x.sig.motivo, ind: indDi(x.A, x.sig), liq: x.it.liq, reg: camDi(bot, x.A, S)};
       bot.ordini.push(o); ctx.salva(); if (BS.diagnosi) BS.diagnosi.limite(S, 'creati');
       ctx.log(bot, '📌 ' + nome + ': ordine limite a ' + u.prezzo(lim) + ' (ora ' + u.prezzo(x.p || x.A.close) + ', tolleranza +' + bot.ordine.tolPct + '%) · ' + (sm ? 'scade tra ' + UI_durata(sm) : 'senza scadenza') + ' · ' + x.sig.motivo, 'info');
       continue;
@@ -342,6 +348,10 @@ function limiteOmbra(ctx, bot, o, evento, p) {
   const lv = X().livelliIniziali(bot.uscite, o.sig || {}, o.livello, o.atr); if (!lv) return;
   BS.diagnosi.ombra(ctx.S, {tipo: 'limite', cat: evento, b: bot.id, bn: bot.nome, sym: o.sym, nome: o.nome, tf: o.tf || bot.tf, s: (o.sig && o.sig.strategia) || bot.strategia,
     t: ctx.ora(), p: p > 0 ? p : o.livello, livello: o.livello, stop: lv.stop, ob: lv.obiettivo, atr: o.atr, costo: 2 * (ctx.S.impostazioni.costi.feePct + ctx.S.impostazioni.costi.slipPct)});
+  // 📊 «e se avessi comprato a mercato?»: stessa operazione al prezzo del momento del segnale (solo per gli ordini scappati)
+  const lvM = evento === 'scappati' && o.p0 > 0 ? X().livelliIniziali(bot.uscite, o.sig || {}, o.p0, o.atr) : null;
+  if (lvM) BS.diagnosi.ombra(ctx.S, {tipo: 'limite', cat: 'scappati → a mercato', mercato: true, b: bot.id, bn: bot.nome, sym: o.sym, nome: o.nome, tf: o.tf || bot.tf, s: (o.sig && o.sig.strategia) || bot.strategia,
+    t: ctx.ora(), p: o.p0, stop: lvM.stop, ob: lvM.obiettivo, atr: o.atr, costo: 2 * (ctx.S.impostazioni.costi.feePct + ctx.S.impostazioni.costi.slipPct)});
 }
 // ogni acquisto passa di qui: se il segnale viene SCARTATO lo seguo nel tempo (diagnosi: i filtri proteggono o fanno perdere occasioni?)
 async function compra(ctx, bot, d, p) {

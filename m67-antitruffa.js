@@ -19,7 +19,9 @@ const EST_ROSSE = {transferFeeConfig: 'commissione su ogni trasferimento', perma
 // valutazione SOLO dai dati (pura, testabile). info = token normalizzato di m66; extra = {estensioni:[…]|null, giro:{ok, perditaPct, errore}|null}
 function valuta(info, extra = {}, ora = Date.now()) {
   const R = [], G = [], ok = [];
-  if (!info) return {livello: 'rosso', motivi: ['🔴 token non trovato su Jupiter']};
+  if (!info) return extra && extra.mint && BS.dex && BS.dex.binanceDi && BS.dex.binanceDi(extra.mint)
+    ? {livello: 'giallo', motivi: ['🟡 (quotata su Binance) dati Jupiter non trovati in questo momento', '🟡 controllo da ripetere']}   // ricerca fallita, non token sconosciuto
+    : {livello: 'rosso', motivi: ['🔴 token non trovato su Jupiter']};
   const a = info.audit || {}, ver = info.verificato;
   if (info.sus) R.push('segnalato come sospetto da Jupiter');
   const noto = NOTI[String(info.simbolo || '').toUpperCase()];
@@ -76,7 +78,7 @@ async function controlla(deps, mint, ora = Date.now()) {
     } catch (e) { if (info.prog === BS.reale.TOKEN22) extra.estensioni = null; }
   }
   if (info && deps.jup) { try { extra.giro = await andataRitorno(deps.jup, mint); } catch (e) { extra.giro = null; } }
-  const v = valuta(info, extra, ora); v.info = info; return v;
+  extra.mint = mint; const v = valuta(info, extra, ora); v.info = info; return v;
 }
 const ICONA = {verde: '🟢', giallo: '🟡', rosso: '🔴'};
 BS.antitruffa = {valuta, controlla, andataRitorno, SOGLIE, NOTI, ICONA};

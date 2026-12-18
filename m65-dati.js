@@ -12,8 +12,8 @@ function creaFonteBinance({fetchFn = (typeof fetch !== 'undefined' ? fetch.bind(
   const KC = {};
   const ora = () => oraLocale() + offset;
   let lento = {c: null, n: 0};   // richieste senza risposta nel giro attuale
-  async function bget(p) {
-    const G = BS.u.giro && BS.u.giro.c;
+  async function bget(p, lab) {
+    const G = lab ? null : BS.u.giro && BS.u.giro.c;   // il Lab non dipende dal «Binance non risponde» di un giro
     if (G && lento.c === G && lento.n >= 3) throw new Error('Binance non risponde in questo giro: salto le altre richieste');   // giri più corti con la rete lenta
     if (oraLocale() < fermoFino) throw new Error('Binance: troppe richieste, riprendo tra ' + Math.ceil((fermoFino - oraLocale()) / 1000) + ' s');
     let ult = null;
@@ -25,7 +25,7 @@ function creaFonteBinance({fetchFn = (typeof fetch !== 'undefined' ? fetch.bind(
         if (r.status === 400) { const e = new Error('Binance: richiesta non valida'); e.code = 400; throw e; }
         if (!r.ok) throw new Error('HTTP ' + r.status);
         base = (base + k) % BASI.length; return await r.json();
-      } catch (e) { ult = e; if (/nessuna risposta|Failed to fetch|network/i.test(String(e && e.message))) { if (lento.c !== G) lento = {c: G, n: 0}; lento.n++; } if (e.code === 400 || oraLocale() < fermoFino) break; }
+      } catch (e) { ult = e; if (G && /nessuna risposta|Failed to fetch|network/i.test(String(e && e.message))) { if (lento.c !== G) lento = {c: G, n: 0}; lento.n++; } if (e.code === 400 || oraLocale() < fermoFino) break; }
     }
     throw ult || new Error('rete non disponibile');
   }
@@ -74,7 +74,7 @@ function creaFonteBinance({fetchFn = (typeof fetch !== 'undefined' ? fetch.bind(
     await sincOra().catch(() => {});
     const now = ora(); let fine = null, tutte = [];
     for (let k = 0; k < Math.ceil(n / 1000) && tutte.length < n; k++) {
-      const grezze = await bget('/api/v3/klines?symbol=' + encodeURIComponent(sym) + '&interval=' + tf + '&limit=1000' + (fine ? '&endTime=' + fine : ''));
+      const grezze = await bget('/api/v3/klines?symbol=' + encodeURIComponent(sym) + '&interval=' + tf + '&limit=1000' + (fine ? '&endTime=' + fine : ''), true);
       const c = mappa(grezze, now);   // la candela ancora aperta viene scartata: la fine della storia si capisce dalla pagina GREZZA
       if (!c.length) break; tutte = c.concat(tutte.filter(x => x.t > c[c.length - 1].t)); fine = c[0].t - 1; if (grezze.length < 1000) break;
     }

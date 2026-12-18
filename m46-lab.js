@@ -67,9 +67,13 @@ const STORIA = new Map();   // candele del Lab già scaricate (non si riscarican
 async function storiaDi(fonte, sym, tf) {
   const kk = sym + '|' + tf, m0 = STORIA.get(kk);
   if (m0 && Date.now() - m0.t < 30 * 60e3) return m0.K;
-  let K;
-  try { K = fonte.storia ? await fonte.storia(sym, tf, 5000) : await fonte.candele(sym, tf, 1000); STORIA.set(kk, {t: Date.now(), K}); }
-  catch (e) { if (/troppe richieste|429|418/.test(e.message)) throw new Error(e.message + ' · il Lab si ferma per non farti bloccare'); return null; }
+  let K, err = null;
+  for (let prova = 0; prova < 2 && !K; prova++) {   // una seconda prova dopo 3 s: un errore di rete non deve far sparire una crypto dal giudizio
+    if (prova) await u.dorme(3000);
+    try { K = fonte.storia ? await fonte.storia(sym, tf, 5000) : await fonte.candele(sym, tf, 1000); STORIA.set(kk, {t: Date.now(), K}); }
+    catch (e) { if (/troppe richieste|429|418/.test(e.message)) throw new Error(e.message + ' · il Lab si ferma per non farti bloccare'); err = e; }
+  }
+  if (!K) return {fallito: true, errore: err && err.message};
   if (!String(sym).startsWith('sol:')) await u.dorme(300);
   return K;
 }
@@ -87,6 +91,7 @@ async function esegui({S, fonte, strategie, simboli, tfs, ordine, ora, onProg}) 
       let K = (STORIA.get(sym + '|' + g.tf) || {}).K;
       if (!K) { if (onProg) onProg(k, tot, {st: g.st, tf: g.tf, sym, scarico: true}); K = await storiaDi(fonte, sym, g.tf); }
       else if (onProg && k % 4 === 0) onProg(k, tot, {st: g.st, tf: g.tf, sym});
+      if (K && K.fallito) { (g.falliti = g.falliti || []).push(sym); continue; }
       if (!K || K.length < 200) { (g.senza = g.senza || []).push(sym); continue; }
       const ord = Object.assign({}, b0.ordine, {tipo: ordine || BS.strategie.ELENCO[g.st].ordineConsigliato});
       const r = BS.prova.provaRapida(K, {strategia: g.st, param: BS.strategie.parametri(g.st, S.impostazioni.paramStrategie[g.st]), ordine: ord, uscite: b0.uscite, costi});
@@ -107,13 +112,13 @@ async function esegui({S, fonte, strategie, simboli, tfs, ordine, ora, onProg}) 
     else if (g.v.mean > 0) label = 'debole';
     else label = 'scartata';
     const p = prec.get(g.st + '|' + g.tf + '|*'), riga = {strat: g.st, tf: g.tf, sym: '*', nSym: g.nSym, ordine: g.ordine, base: label, nS: g.s.n, mS: g.s.mean, nV: g.v.n, mV: g.v.mean, tV: g.v.t,
-      zCrit: invPhi(1 - H.soglia[i]), pFortuna: H.adj[i], crypto: g.perSym.sort((a, b) => b.m - a.m).slice(0, 3).map(x => x.sym), nota: g.nSym ? '' : 'nessuna storia disponibile'};
+      zCrit: invPhi(1 - H.soglia[i]), pFortuna: H.adj[i], crypto: g.perSym.sort((a, b) => b.m - a.m).slice(0, 3).map(x => x.sym), nota: g.nSym ? '' : (g.falliti && g.falliti.length ? 'scaricamento fallito (rete): rifai la prova' : 'nessuna storia disponibile')};
     riga.tCand = label === 'candidata' ? (p && p.base === 'candidata' && p.tCand ? p.tCand : ora()) : null;   // il «dal vivo» parte dal primo giudizio positivo
     righe.push(dalVivo(S, riga));
   });
   const best = righe.filter(r => r.nV >= K0.minVerifica && r.nS >= K0.minStudio).sort((a, b) => b.tV - a.tV)[0];
-  const senza = Array.from(new Set(gruppi.flatMap(g => g.senza || []))), candMedie = Math.round(gruppi.reduce((a, g) => a + g.s.n + g.v.n, 0) / Math.max(1, gruppi.length));
-  S.lab = {t: ora(), m, righe, soglie: Object.assign({}, K0), simboli: simboli.length, senzaStoria: senza, opMedie: candMedie, migliore: best ? {strat: best.strat, tf: best.tf, t: best.tV, serve: invPhi(1 - K0.alfa / m)} : null};
+  const falliti = Array.from(new Set(gruppi.flatMap(g => g.falliti || []))), senza = Array.from(new Set(gruppi.flatMap(g => g.senza || []))), candMedie = Math.round(gruppi.reduce((a, g) => a + g.s.n + g.v.n, 0) / Math.max(1, gruppi.length));
+  S.lab = {t: ora(), m, righe, soglie: Object.assign({}, K0), simboli: simboli.length, senzaStoria: senza, falliti, opMedie: candMedie, migliore: best ? {strat: best.strat, tf: best.tf, t: best.tV, serve: invPhi(1 - K0.alfa / m)} : null};
   return S.lab;
 }
 

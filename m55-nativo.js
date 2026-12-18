@@ -26,6 +26,7 @@ BS.nativo = {
   aggiornaServizio: (testo, sec, giroOk) => chiama('aggiornaServizio', Object.assign({testo, giroOk: !!giroOk}, sec ? {periodoSec: sec} : {})),
   postazione: on => chiama('postazione', {on: !!on}),
   batteria: () => chiama('batteria'),
+  apriImpostazione: tipo => chiama('apriImpostazione', {tipo}),
   permessoNotifiche: () => chiama('permessoNotifiche'),
   notifica: (titolo, testo) => chiama('notifica', {titolo, testo}),
   salvaFile: (nome, testo) => chiama('salvaFile', {nome, testo}),

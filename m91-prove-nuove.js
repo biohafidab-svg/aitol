@@ -807,5 +807,39 @@ P.push(
     atteso(BS.motore.crolloAttivo(S, F.t + 47 * 3600e3) && !BS.motore.crolloAttivo(S, F.t + 49 * 3600e3), 'durata 48 ore');
     return 'Camaleonte: ordine limite al supporto (4h/1d) · bot normale: in pausa';
   }}
+,
+  {nome: '⏪ Simulato onesto: app chiusa → la posizione esce al livello dello stop (come su Jupiter), non al prezzo del risveglio', async fn() {
+    const H = 3600e3, c = []; for (let k = 0; k < 12; k++) { const lo = k === 6 ? 95 : 99.5, op = k === 6 ? 98.5 : 100; c.push({t: k * H, o: op, h: 100.5, l: lo, c: k >= 6 ? 96 : 100, v: 10, ct: k * H + H - 1}); }
+    const {S, ctx, F} = BS.prove.ambiente({candele: {SOLUSDT: c}, prezzi: {SOLUSDT: 90}, t: 12 * H + 5000});
+    const b = BS.prove.bot(S); BS.prove.posizione(S, b, {stop: 97, obiettivo: 110, entry: 100, costo: 100, high: 100, t: 2 * H, lastCandleT: 2 * H});
+    S.ultimoGiro = F.t - 8 * H;
+    await BS.motore.giro(ctx);
+    const l = S.log.find(x => /venduto/.test(x.testo)) || {};
+    atteso(!b.posizioni.length && /ricostruita/.test(l.testo || '') && /97/.test(l.testo || ''), 'doveva uscire a 97 «ricostruita»: ' + l.testo);
+    return l.testo;
+  }},
+  {nome: '🧪 Lab: scaricamento fallito per la rete → «scaricamento fallito», riprova, e non «nessuna storia»; 🚦 PUMP non trovato ma su Binance → giallo', async fn() {
+    const S = BS.config.nuovoStato ? BS.config.nuovoStato() : {impostazioni: BS.config.impostazioniBase ? BS.config.impostazioniBase() : null};
+    let prove = 0; const fonte = {storia: async () => { prove++; throw new Error('nessuna risposta'); }, candele: async () => { throw new Error('nessuna risposta'); }};
+    const {S: S2} = BS.prove.ambiente({});
+    await BS.lab.esegui({S: S2, fonte, strategie: ['trend'], simboli: ['ZZZUSDT'], tfs: ['1h'], ordine: null, ora: () => 1e12});
+    const r = S2.lab.righe[0];
+    atteso(prove === 2 && /scaricamento fallito/.test(r.nota) && S2.lab.falliti.includes('ZZZUSDT') && !S2.lab.senzaStoria.includes('ZZZUSDT'), 'Lab: ' + prove + ' prove · ' + r.nota);
+    const m0 = BS.dex.MAPPA; BS.dex.MAPPA = Object.assign({}, m0, {pumpX: {s: 'PUMPUSDT'}});
+    try {
+      atteso(BS.antitruffa.valuta(null, {mint: 'pumpX'}).livello === 'giallo' && BS.antitruffa.valuta(null, {mint: 'altro'}).livello === 'rosso', 'semaforo: su Binance doveva essere giallo');
+    } finally { BS.dex.MAPPA = m0; }
+    return 'Lab: 2 tentativi, «scaricamento fallito» · semaforo: giallo se su Binance';
+  }},
+  {nome: '📊 Ordine limite scappato: si segue anche «e se avessi comprato a mercato»', async fn() {
+    const {S, ctx} = BS.prove.ambiente({candele: {SOLUSDT: BS.prove.serie(300, 1)}, prezzi: {SOLUSDT: 120}});
+    const b = BS.prove.bot(S);
+    b.ordini.push({id: 99, sym: 'SOLUSDT', nome: 'SOL', tf: '1h', livello: 100, p0: 103, t0: ctx.ora(), scade: ctx.ora() + 4 * 3600e3, toccato: false, atr: 2,
+      sig: {livelli: {tipo: 'prezzo', stop: 97, obiettivo: 109}}, motivo: 'prova'});
+    await BS.motore.giro(ctx);
+    const om = (S.ombre || []).filter(o => o.sym === 'SOLUSDT');
+    atteso(!b.ordini.length && om.some(o => o.cat === 'scappati') && om.some(o => o.cat === 'scappati → a mercato' && o.attiva && o.p === 103), 'ombre: ' + JSON.stringify(om.map(o => [o.cat, o.attiva, o.p])));
+    return 'scappato: seguito al livello e a mercato (103)';
+  }}
 );
 })(globalThis.BS = globalThis.BS || {});

@@ -82,8 +82,8 @@ function ombra(S, o) {
   const O = S.ombre = S.ombre || [];
   if (O.filter(x => !x.esito).length >= 200) return;
   const ms = BS.TF[o.tf] || 3600e3;
-  if (O.some(x => x.b === o.b && x.sym === o.sym && x.tf === o.tf && x.tipo === o.tipo && Math.floor(x.t0 / ms) === Math.floor(o.t / ms))) return;   // una per candela
-  O.push(Object.assign({}, o, {t0: o.t, attiva: o.tipo !== 'limite', maxDopo: o.p, minDopo: o.p, esito: null}));
+  if (O.some(x => x.b === o.b && x.sym === o.sym && x.tf === o.tf && x.tipo === o.tipo && x.cat === o.cat && Math.floor(x.t0 / ms) === Math.floor(o.t / ms))) return;   // una per candela
+  O.push(Object.assign({}, o, {t0: o.t, attiva: o.tipo !== 'limite' || !!o.mercato, maxDopo: o.p, minDopo: o.p, esito: null}));
 }
 function seguiOmbre(S, prezzi, now) {
   const O = S.ombre || []; if (!O.length) return;
@@ -136,7 +136,7 @@ function crea(S, extra) {
       posizioni: b.posizioni, ordiniLimite: b.ordini.map(x => ({nome: x.nome, tf: x.tf, livello: x.livello, t0: x.t0, scade: x.scade, toccato: x.toccato, stopP: x.stopP})), inVerifica: b.inCorso.length})),
     riepilogo: riepilogo(D),
     operazioni: D.slice(-300).map(d => Object.assign({}, d, {nome: BS.u.nome(d.sym)})),
-    lab: S.lab ? {t: S.lab.t, migliore: S.lab.migliore || null, senzaStoria: S.lab.senzaStoria || null, opMedie: S.lab.opMedie || null,
+    lab: S.lab ? {t: S.lab.t, migliore: S.lab.migliore || null, senzaStoria: S.lab.senzaStoria || null, falliti: S.lab.falliti || null, opMedie: S.lab.opMedie || null,
       righe: (S.lab.righe || []).slice().sort((a, b) => (b.t || -99) - (a.t || -99)).slice(0, 30)} : null,
     cronologia: (S.cronologia || []).slice(-48).map(c => Object.assign({}, c, {msMedio: (c.giri + c.interrotti) ? Math.round(c.msTot / (c.giri + c.interrotti)) : null,
       rich: Object.fromEntries(Object.entries(c.rich || {}).map(([h, r]) => [h, {n: r.n, falliti: r.ko, msMedio: Math.round(r.msTot / r.n), msMax: r.msMax}]))})),
