@@ -884,6 +884,52 @@ P.push(
       atteso(M2.S.bots[0].soldi.importo === 33, 'al riavvio doveva ritrovare lo stato dal file');
     } finally { M.ferma(); }
     return 'ciao → stato · patch → salvato · stop · riavvio dal file';
+  }},
+  {nome: '🛟 Motore nuovo: al primo «ciao» prende SEMPRE i bot della pagina (anche senza data di salvataggio, come prima della 2.3.38)', async fn() {
+    if (typeof require !== 'function' || !BS.creaMotoreNode) return 'solo su Node (prove del computer)';
+    const fs = require('fs'), os = require('os'), path = require('path'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aitol-'));
+    const {S, ctx} = BS.prove.ambiente({candele: {SOLUSDT: BS.prove.serie(300, 1)}, prezzi: {SOLUSDT: 100}}); BS.prove.bot(S, {nome: 'Vecchio'}); BS.prove.bot(S, {nome: 'Vecchio 2'}); delete S.tSalvato;
+    const fonte = Object.assign(ctx.fonte, {ping: async () => true, sincOra: async () => {}}), canale = {on: () => {}, post: () => {}};
+    const M = BS.creaMotoreNode({canale, dir, fonte, deps: {tok: {}, jup: {}, rpc: {}}, avvia: false});
+    try {
+      M.salva(); atteso(M.S.tSalvato > 0 && !M.S.bots.length, 'il motore nuovo doveva avere uno stato vuoto più «recente»');
+      await M.ricevi({tipo: 'ciao', visibile: false, stato: JSON.stringify(S), walletSalvato: ''});
+      atteso(M.S.bots.length === 2 && M.S.bots[0].nome === 'Vecchio', 'i bot della pagina sono stati persi: ' + M.S.bots.length);
+      // dal secondo «ciao» vale la data: una copia vecchia della pagina non torna indietro
+      M.S.bots.pop(); M.salva(); const vecchia = JSON.parse(JSON.stringify(S)); vecchia.tSalvato = 1;
+      await M.ricevi({tipo: 'ciao', visibile: false, stato: JSON.stringify(vecchia), walletSalvato: ''});
+      atteso(M.S.bots.length === 1, 'una copia più vecchia della pagina non deve sostituire quella del motore');
+    } finally { M.ferma(); }
+    // recupero: unisci aggiunge i bot con id nuovi e porta con sé le loro operazioni chiuse
+    const A = BS.stato.nuovoStato(1), R = BS.stato.nuovoStato(1); A.seq = 50; BS.prove.bot(A, {nome: 'Nuovo'});
+    const rb = BS.prove.bot(R, {nome: 'Recuperato'}); R.diario = [{b: rb.id, s: 'trend', tf: '1h', sym: 'SOLUSDT', pnl: 1, pnlPct: 1, t: 5}, {b: 999, pnl: 2, t: 6}];
+    const n = BS.stato.unisci(A, R), nb = A.bots.find(b => b.nome === 'Recuperato');
+    atteso(n === 1 && nb && nb.id !== rb.id && A.diario.length === 1 && A.diario[0].b === nb.id, 'unisci: ' + JSON.stringify([n, nb && nb.id, A.diario]));
+    return 'primo ciao → bot della pagina · poi vince il più recente · recupero con id nuovi';
+  }},
+  {nome: '📦 Pacchetto: token × strategie = bot in simulazione accesi, massimo 20, risultati per casella, elimina solo i simulati', async fn() {
+    const {S} = BS.prove.ambiente({candele: {}, prezzi: {}}), PK = BS.pacchetto, st = PK.strategie().slice(0, 4);
+    atteso(!PK.strategie().includes('rotazione'), 'la rotazione (classifica) non ha senso su un token solo');
+    const r = PK.crea(S, {tokens: ['SOLUSDT', 'JUPUSDT', 'BONKUSDT', 'WIFUSDT'], strategie: st, tf: 'auto', budget: 50}, 1000);
+    atteso(r.bots.length === 16 && S.bots.length === 16, 'dovevano essere 16 bot: ' + S.bots.length);
+    atteso(S.bots.every(b => b.modo === 'sim' && b.acceso && b.pacchetto === r.pacchetto.id && b.universo.lista.length === 1 && b.soldi.budget === 50 && !BS.config.controllaBot(b).length), 'bot del pacchetto non validi');
+    atteso(new Set(S.bots.map(b => b.universo.lista[0].sym + b.strategia)).size === 16, 'combinazioni doppie');
+    const tt = S.bots.find(b => b.strategia === 'tartarugaTrend'); if (tt) atteso(tt.tf === '4h', 'il Trend lento doveva usare il suo timeframe: ' + tt.tf);
+    let errore = ''; try { PK.crea(S, {tokens: PK.token().slice(0, 7).map(t => t.sym), strategie: st}, 1); } catch (e) { errore = e.message; }
+    atteso(/massimo 20/.test(errore) && S.bots.length === 16, 'oltre 20 bot doveva rifiutare: ' + errore);
+    const b0 = S.bots[0]; S.diario = [{b: b0.id, pnl: 2, pnlPct: 4, dur: 2 * 3600e3, t: 2000}, {b: b0.id, pnl: -1, pnlPct: -2, dur: 3600e3, t: 3000}];
+    const ra = PK.rapporto(S, r.pacchetto, 1000 + 86400e3), riga = ra.bot.find(x => x.bot === b0.id);
+    atteso(riga.operazioni === 2 && riga.pnlUsd === 1 && riga.vincentiPct === 50 && riga.caloMaxUsd === 1 && riga.oreMedieInPosizione === 1.5 && ra.giorni === 1, 'rapporto: ' + JSON.stringify(riga));
+    atteso(ra.perStrategia[b0.strategia].operazioni === 2 && Object.keys(ra.perToken).length === 4, 'totali per strategia/token');
+    const diag = JSON.parse(BS.diagnosi.crea(S, {ora: 5000})); atteso(diag.pacchetti && diag.pacchetti[0].bot.length === 16, 'il pacchetto deve essere nella diagnosi');
+    PK.accendi(S, r.pacchetto.id, false, 1); atteso(S.bots.every(b => !b.acceso), 'spegni tutti');
+    S.bots[1].modo = 'reale'; const n = PK.elimina(S, r.pacchetto.id);
+    atteso(n === 15 && S.bots.length === 1 && S.bots[0].modo === 'reale' && !S.bots[0].pacchetto && !S.pacchetti.length, 'elimina: doveva restare solo il bot reale, fuori dal pacchetto');
+    // il pacchetto creato nella pagina arriva al motore con le operazioni dello specchio
+    const base = BS.stato.nuovoStato(1), pag = JSON.parse(JSON.stringify(base)); PK.crea(pag, {tokens: ['SOLUSDT'], strategie: st.slice(0, 2)}, 1);
+    const mot = JSON.parse(JSON.stringify(base)); BS.specchio.applica(mot, BS.specchio.diff(base, pag));
+    atteso(mot.bots.length === 2 && mot.pacchetti.length === 1 && mot.bots[0].pacchetto === mot.pacchetti[0].id, 'pacchetto non arrivato al motore');
+    return '16 bot · tetto 20 · rapporto · diagnosi · spegni · elimina · specchio';
   }}
 );
 })(globalThis.BS = globalThis.BS || {});

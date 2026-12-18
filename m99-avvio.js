@@ -11,6 +11,10 @@ const storage = {
   setItem: (k, v) => { if (k === 'botsemplice.wallet' && BS.app && BS.app.motore) BS.app.motore.manda({tipo: 'chiave', k, v}); try { localStorage.setItem(k, v); erroreSalvataggio = ''; } catch (e) { if (!erroreSalvataggio) { erroreSalvataggio = e.message || 'errore'; UI.avvisa('⚠ Non riesco a salvare sul telefono: ' + erroreSalvataggio); } } }
 };
 const car = BS.stato.carica(storage, Date.now());
+// copia automatica da recuperare: se la riserva (.prec) ha più bot dello stato attuale, la metto da parte una volta sola
+// (v2.3.38 poteva sostituire i bot con lo stato vuoto del motore nuovo; Impostazioni → Avanzate → Backup → ♻️)
+try { const r = localStorage.getItem(BS.stato.CHIAVE + '.prec'), R = r ? JSON.parse(r) : null;
+  if (R && Array.isArray(R.bots) && R.bots.length > car.S.bots.length && !localStorage.getItem(BS.stato.RECUPERO)) localStorage.setItem(BS.stato.RECUPERO, r); } catch (e) { /* niente */ }
 const A = BS.app = {S: car.S, storage, ctx: null, timer: 0, prezzi: {}, wallet: null, esecutori: {}};
 const I = () => A.S.impostazioni;
 // nodo Solana e chiave Jupiter letti al momento (se li cambi in Impostazioni valgono subito)
@@ -234,7 +238,7 @@ function avviaMotore() {
   const M = A.motore = {attivo: false, ultimo: 0, giri: 0, rete: {}, info: () => ({nelServizio: M.attivo, node: M.node || null, versione: M.versione || null, ultimoStato: M.ultimo || null, giri: M.giri, avviato: M.avviato || null, wallet: M.wallet})};
   M.manda = msg => { try { const p = nj.send({eventName: 'pagina', args: [msg]}); if (p && p.catch) p.catch(() => {}); } catch (e) { /* niente */ } };
   A.motoreWallet = seg => { const b = BS.u.b64enc(seg); if (M.attivo) M.manda({tipo: 'wallet', seg: b}); else M.segInAttesa = b; };   // prima che il motore risponda: lo tengo un attimo e lo mando appena è pronto
-  let base = null, ciaoT = 0, abbandonato = false, salvaLocT = 0;
+  let base = null, ciaoT = 0, abbandonato = false, salvaLocT = 0, bLoc = -1, precT = Date.now();
   const ciao = async () => {
     let locale = null; try { locale = await conTempo(BS.nativo.servizioLocale(), 5000); } catch (e) { /* niente */ }
     let stato = null; try { stato = localStorage.getItem(BS.stato.CHIAVE); } catch (e) { /* niente */ }
@@ -245,7 +249,11 @@ function avviaMotore() {
     Object.keys(A.S).forEach(k => { if (!(k in N)) delete A.S[k]; }); Object.assign(A.S, N);
     BS.stato.completa(A.S); BS.specchio.riallinea(A.S); base = JSON.parse(m.S);
     Object.assign(A.prezzi, m.prezzi || {}); M.rete = m.rete || {}; M.giri = m.giri || 0; M.avviato = m.avviato; M.wallet = !!m.wallet; M.ultimo = Date.now();
-    if (Date.now() - salvaLocT > 60e3) { salvaLocT = Date.now(); try { localStorage.setItem(BS.stato.CHIAVE, m.S); } catch (e) { /* niente */ } }   // copia di riserva nella pagina
+    // copia nella pagina: subito se cambia il numero di bot (crea, elimina, azzera), altrimenti al massimo ogni 60 s
+    const nb = (N.bots || []).length;
+    if (nb !== bLoc || Date.now() - salvaLocT > 60e3) { salvaLocT = Date.now(); bLoc = nb; try { localStorage.setItem(BS.stato.CHIAVE, m.S); } catch (e) { /* niente */ } }
+    // copia di riserva (.prec) ogni 10 min, mai con zero bot: serve a «♻️ ripristina copia automatica»
+    if (nb && Date.now() - precT > 600e3) { precT = Date.now(); try { localStorage.setItem(BS.stato.CHIAVE + '.prec', m.S); } catch (e) { /* niente */ } }
     UI.aggiorna(); if (UI.radarCampiona) UI.radarCampiona().then(() => {}, () => {});
   }
   function attiva() {

@@ -46,8 +46,9 @@ UI.pagine.impostazioni = function () {
     '<div class="' + (V.proveRis.ko ? 'bs-gialla' : 'bs-blu') + '">' + (V.proveRis.ko ? '✗ ' + V.proveRis.ko + ' prove NON superate' : '✓ tutte le ' + V.proveRis.righe.length + ' prove superate') + '</div>' +
     V.proveRis.righe.map(r => '<div class="bs-prova"><span class="' + (r.ok ? 'up' : 'dn') + '">' + (r.ok ? '✓' : '✗') + '</span> ' + h(r.nome) + '<div class="d">' + h(r.dettaglio) + '</div></div>').join('')) + '</div>' : '';
   const vecchio = A.S.bots.length && (!A.S.ultimoBackup || A.ctx.ora() - A.S.ultimoBackup > 86400e3);   // promemoria: solo qui, non in evidenza
-  const avanzate = () => UI.sez('av-backup', '💾 Backup e log', '<span class="' + (vecchio ? 'yel' : '') + '">' + (A.S.ultimoBackup ? 'ultimo ' + UI.fa(A.ctx.ora() - A.S.ultimoBackup) : 'mai') + '</span>',
+  const avanzate = () => UI.sez('av-backup', '💾 Backup e log', leggiRecupero() ? '<span class="yel">♻️ copia</span>' : '<span class="' + (vecchio ? 'yel' : '') + '">' + (A.S.ultimoBackup ? 'ultimo ' + UI.fa(A.ctx.ora() - A.S.ultimoBackup) : 'mai') + '</span>',
       (vecchio ? '<div class="bs-gialla"><span>💾 ultimo backup: ' + (A.S.ultimoBackup ? UI.fa(A.ctx.ora() - A.S.ultimoBackup) : 'mai') + ' · conviene farne uno</span></div>' : '') +
+      recupero() +
       '<div class="bs-riga"><button class="bs-q" data-az="esporta">⬇️ Esporta</button><button class="bs-q" data-az="importa">⬆️ Importa</button></div>' +
       '<button class="bs-q bs-larga" data-az="esportaLog">⬇️ Log completo (tutti i bot)</button>') +
     UI.sez('av-reale', '💰 Reale', BS.motore.realeAperto(A.S) ? '<span class="up">aperto</span>' : 'chiuso', () => UI.realeImpostazioni()) +
@@ -58,9 +59,18 @@ UI.pagine.impostazioni = function () {
     UI.sez('im-sim', '🧪 Simulazione', I.costi.feePct + '% + ' + I.costi.slipPct + '%', sim) +
     UI.sez('im-schermo', '📱 Telefono', app ? (T.sottofondo ? '<span class="up">sottofondo</span>' : 'solo app aperta') : (wakeLock ? 'schermo acceso' : ''), schermo) +
     UI.sez('im-aspetto', '🎨 Aspetto', window.ASPO ? h(document.getElementById('aspsel') ? document.getElementById('aspsel').value : '') : '', () => '<div id="aspPh"></div>') +
-    UI.sez('im-av', '⚙️ Avanzate', vecchio ? '<span class="yel">💾 backup</span>' : '', avanzate) + '</div>';
+    UI.sez('im-av', '⚙️ Avanzate', leggiRecupero() ? '<span class="yel">♻️ copia da recuperare</span>' : vecchio ? '<span class="yel">💾 backup</span>' : '', avanzate) + '</div>';
 };
 
+// ♻️ copia automatica messa da parte all'avvio (riserva con più bot dello stato attuale)
+function leggiRecupero() { try { const t = localStorage.getItem(BS.stato.RECUPERO); if (!t) return null; const R = BS.stato.importa(t); return R.bots.length ? R : null; } catch (e) { return null; } }
+function recupero() {
+  const R = leggiRecupero(); if (!R) return '';
+  const t = R.tSalvato || Math.max(R.creato || 0, ...(R.diario || []).map(d => d.t || 0), ...(R.log || []).map(l => l.t || 0));
+  return '<div class="bs-gialla" style="display:block"><span>♻️ copia automatica: ' + R.bots.length + ' bot' + (t ? ' · ' + new Date(t).toLocaleString('it-IT') : '') + '</span>' +
+    UI.qm('Copia dei bot trovata all\'avvio, più ricca dello stato attuale (per esempio dopo l\'aggiornamento 2.3.38 che poteva cancellare i bot). AGGIUNGI mette i bot recuperati accanto a quelli di adesso, in simulazione come erano. SOSTITUISCI riporta tutto com\'era, impostazioni comprese (prima scarico una copia di adesso).') +
+    '<div class="bs-riga" style="margin-top:6px"><button class="bs-q bs-go" data-az="recAggiungi">＋ AGGIUNGI</button><button class="bs-q" data-az="recSostituisci">↺ SOSTITUISCI</button><button class="bs-q bs-dg" style="flex:none" data-az="recScarta">✕</button></div></div>';
+}
 // scelta di un file di backup (usata anche dalla procedura guidata quando lo stato è vuoto)
 UI.scegliBackup = function () {
   let inp = document.getElementById('fileImporta');
@@ -128,6 +138,25 @@ Object.assign(UI.azioni, {
   esporta: () => { BS.app.S.ultimoBackup = BS.app.ctx.ora(); BS.app.salva(); scarica('bot-semplice-backup-' + dataFile() + '.json', BS.stato.esporta(BS.app.S)); UI.avvisa('Backup scaricato', true); UI.render(); },
   esportaLog: () => { const S = BS.app.S, nomi = Object.fromEntries(S.bots.map(b => [b.id, b.nome])); scarica('bot-semplice-log-' + dataFile() + '.txt', S.log.map(l => new Date(l.t).toLocaleString('it-IT') + (l.bot && nomi[l.bot] ? ' [' + nomi[l.bot] + ']' : '') + ' ' + l.testo).join('\n'), 'text/plain'); },
   importa: () => UI.scegliBackup(),
+  recAggiungi: async () => {
+    const R = leggiRecupero(), A = BS.app; if (!R) return;
+    const reali = R.bots.filter(b => b.modo === 'reale').length;
+    if (!await UI.chiedi({titolo: 'Aggiungere ' + R.bots.length + ' bot?', testo: 'I bot recuperati si aggiungono a quelli di adesso con le loro operazioni chiuse.' + (reali ? ' ' + reali + ' erano in REALE: tornano in simulazione e spenti, per sicurezza.' : ''), ok: 'AGGIUNGI'})) return;
+    R.bots.forEach(b => { if (b.modo === 'reale') { b.modo = 'sim'; b.acceso = false; b.posizioni = []; b.ordini = []; b.inCorso = []; } });
+    const n = BS.stato.unisci(A.S, R); try { localStorage.removeItem(BS.stato.RECUPERO); } catch (e) {}
+    A.ctx.log(null, '♻️ recuperati ' + n + ' bot dalla copia automatica', 'info'); A.salva(); UI.avvisa(n + ' bot recuperati', true); UI.render();
+  },
+  recSostituisci: async () => {
+    const R = leggiRecupero(), A = BS.app; if (!R) return;
+    if (!await UI.chiedi({titolo: 'Riportare tutto com\'era?', testo: R.bots.length + ' bot, impostazioni e Lab della copia. Lo stato di adesso viene sostituito (prima scarico una copia).', ok: 'SOSTITUISCI', rosso: true})) return;
+    scarica('bot-semplice-prima-del-recupero-' + dataFile() + '.json', BS.stato.esporta(A.S));
+    try { localStorage.removeItem(BS.stato.RECUPERO); } catch (e) {}
+    R.impostazioni.guidaFatta = true; A.sostituisci(R); UI.avvisa('Copia ripristinata', true);
+  },
+  recScarta: async () => {
+    if (!await UI.chiedi({titolo: 'Eliminare la copia automatica?', testo: 'Non si potrà più recuperare.', ok: 'ELIMINA', rosso: true})) return;
+    try { localStorage.removeItem(BS.stato.RECUPERO); } catch (e) {} UI.render();
+  },
   prove: async () => {
     UI.V.proveRis = {carico: true}; UI.render();
     const righe = await BS.prove.esegui();

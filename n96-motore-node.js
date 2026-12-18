@@ -22,6 +22,7 @@ function creaStorage(dir) {
   };
 }
 
+const ALLINEATO = 'aitol.motore.allineato';   // il motore ha già ricevuto almeno una volta lo stato della pagina
 function creaMotoreNode({canale, dir, fonte: fonteData, deps: depsDati, avvia = true, ora = () => Date.now()}) {
   const u = BS.u, storage = creaStorage(dir);
   const M = {S: BS.stato.carica(storage, ora()).S, storage, wallet: null, esecutori: {}, prezzi: {}, visibile: false, locale: null, occupato: false, pagina: false, fermo: false, giri: 0, avviato: ora()};
@@ -155,10 +156,14 @@ function creaMotoreNode({canale, dir, fonte: fonteData, deps: depsDati, avvia = 
           if (msg.walletSalvato != null && msg.walletSalvato !== storage.getItem('botsemplice.wallet')) { storage.setItem('botsemplice.wallet', msg.walletSalvato); M.collegaReale(); }
           if (msg.stato) {   // la copia della pagina vince solo se è più recente (es. dopo giorni con il motore spento)
             let P = null; try { P = JSON.parse(msg.stato); } catch (e) { /* niente */ }
-            if (P && P.v === 1 && Array.isArray(P.bots) && (+P.tSalvato || 0) > (+M.S.tSalvato || 0) + 1000) {
-              M.S = BS.stato.completa(P); collega(); M.ctx.log(null, '🧠 motore nel servizio: ripreso lo stato più recente della pagina', 'info'); M.salva();
+            // al primo incontro (motore mai allineato con la pagina) vince SEMPRE la pagina: lo stato vuoto del motore nuovo non deve mai
+            // cancellare i bot (v2.3.38: le copie vecchie non avevano la data tSalvato e perdevano il confronto)
+            const allineato = storage.getItem(ALLINEATO) === '1';
+            if (P && P.v === 1 && Array.isArray(P.bots) && (!allineato || (+P.tSalvato || 0) > (+M.S.tSalvato || 0) + 1000)) {
+              M.S = BS.stato.completa(P); collega(); M.ctx.log(null, '🧠 motore nel servizio: ' + (allineato ? 'ripreso lo stato più recente della pagina' : 'preso lo stato della pagina (' + P.bots.length + ' bot)'), 'info'); M.salva();
             }
           }
+          if (storage.getItem(ALLINEATO) !== '1') storage.setItem(ALLINEATO, '1');
           mandaStato(true); if (primo) M.giroOra(); break;
         }
         case 'stop': M.fermo = true; break;   // la pagina lavora da sola: il motore si ferma (mai due motori insieme)

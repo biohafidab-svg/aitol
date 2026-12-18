@@ -78,5 +78,17 @@ function importa(testo) {
   if (!S || S.v !== 1 || !Array.isArray(S.bots)) throw new Error('non è un backup di Bot semplice');
   return completa(S);
 }
-BS.stato = {CHIAVE, nuovoStato, carica, salva, log, esporta, importa, completa};
+// aggiunge allo stato S i bot di un altro stato R (copia recuperata) con id nuovi; le loro operazioni chiuse vengono con loro
+function unisci(S, R) {
+  const u = BS.u, mappa = {};
+  (R.bots || []).forEach(b => {
+    const nb = u.copia(b); mappa[b.id] = nb.id = S.seq++;
+    ['posizioni', 'ordini'].forEach(k => (nb[k] || []).forEach(x => { x.id = S.seq++; }));
+    delete nb.pacchetto; S.bots.push(nb);
+  });
+  S.diario = (S.diario || []).concat((R.diario || []).filter(d => mappa[d.b]).map(d => Object.assign({}, d, {b: mappa[d.b]}))).sort((a, b) => (a.t || 0) - (b.t || 0));
+  return Object.keys(mappa).length;
+}
+const RECUPERO = CHIAVE + '.recupero';
+BS.stato = {CHIAVE, RECUPERO, nuovoStato, carica, salva, log, esporta, importa, completa, unisci};
 })(globalThis.BS = globalThis.BS || {});

@@ -408,3 +408,8 @@ body.mini .bs-card:not(.o){cursor:pointer}
 #bsPostazione .bs-post{position:absolute;display:flex;align-items:center;gap:6px;transition:left 2s,top 2s}
 #bsPostazione .bs-post-led{width:6px;height:6px;border-radius:50%;background:var(--ok);box-shadow:0 0 6px var(--ok);animation:bsLed 2.4s ease-in-out infinite}
 #bsPostazione .bs-post-t{font-size:10px;color:var(--okv);opacity:.35;letter-spacing:.5px;white-space:nowrap}
+.bs-mx{width:100%;border-collapse:collapse;margin-top:6px;font-size:10.5px;table-layout:fixed}
+.bs-mx th,.bs-mx td{border:1px solid var(--line);padding:3px 2px;text-align:center;vertical-align:middle;overflow:hidden;text-overflow:ellipsis}
+.bs-mx th{color:var(--mut);font-weight:normal}.bs-mx tr th:first-child{text-align:left;width:30%;white-space:normal}
+.bs-mx td b{display:block;font-size:11px}.bs-mx td i{display:block;font-style:normal;color:var(--mut);font-size:9.5px}
+.bs-hb.on{box-shadow:0 0 8px rgba(var(--okrgb),.45)}

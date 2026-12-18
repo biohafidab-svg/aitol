@@ -228,11 +228,49 @@ function hud(B, reale) {
     '<div><i>OPERAZIONI</i><b>' + nOp + (nOp ? ' · ' + Math.round(vin / nOp * 100) + '%' : '') + '</b></div><div><i>APERTE</i><b>' + aperte + '</b></div>' +
     '<div class="bs-hq"><span>' + (reale ? 'SOLDI VERI · USD' : 'SOLDI FINTI · USD') + '</span>' + UI.qm((reale ? 'Somma dei bot in REALE (soldi veri, commissioni incluse).' : 'Somma di tutti i bot in simulazione.') + ' Guadagno e perdita contano i bot in positivo e quelli in negativo (chiuso + ancora aperto). Nella pagina web il bot lavora solo con l\'app aperta: quando la riapri controlla subito le posizioni.') + '</div></div>';
 }
+// ---------- 📦 PACCHETTO: griglia token × strategie in simulazione ----------
+const PV = () => UI.V.pac = UI.V.pac || (() => { const st = BS.pacchetto.strategie(), pref = ['tartarugaTrend', 'crollo', 'trend', 'opportunista'].filter(x => st.includes(x));
+  st.forEach(x => { if (pref.length < 4 && !pref.includes(x)) pref.push(x); });
+  return {tokens: ['SOLUSDT', 'JUPUSDT', 'BONKUSDT', 'WIFUSDT'], strategie: pref, tf: 'auto', budget: 100}; })();
+function formPacchetto() {
+  const V = PV(), P = BS.pacchetto, n = V.tokens.length * V.strategie.length, troppi = n > P.MAX;
+  const chip = (az, v, on, t) => '<button data-az="' + az + '" data-v="' + h(v) + '"' + (on ? ' class="on"' : '') + '>' + h(t) + '</button>';
+  return '<div class="bs-b" style="margin-top:6px">' + UI.hh('📦 NUOVO PACCHETTO', 'Crea un bot per ogni combinazione token × strategia, tutti in SIMULAZIONE, accesi e con lo stesso capitale finto: così si vede quale strategia funziona su quale tipo di token nello stesso periodo. Per un confronto serio servono almeno 2–3 settimane. I risultati finiscono nella 📋 Diagnosi e le operazioni contano anche per la prova dal vivo del Lab. Massimo ' + P.MAX + ' bot: oltre, i giri diventano lenti.') +
+    '<div class="mut" style="font-size:11px">token</div><div class="bs-seg">' + P.token().map(t => chip('pacTok', t.sym, V.tokens.includes(t.sym), t.nome)).join('') + '</div>' +
+    '<div class="mut" style="font-size:11px">strategie</div><div class="bs-seg">' + P.strategie().map(id => chip('pacStr', id, V.strategie.includes(id), P.nomeStrat(id))).join('') + '</div>' +
+    '<div class="mut" style="font-size:11px">timeframe' + UI.qm('CONSIGLIATO usa per ogni strategia il suo timeframe preferito (es. 🐢 Trend lento 4h). Se scegli un timeframe che una strategia non accetta, quella usa il suo consigliato.') + '</div><div class="bs-seg">' +
+    [['auto', 'CONSIGLIATO']].concat(P.TFS.map(t => [t, t])).map(([v, t]) => chip('pacTf', v, V.tf === v, t)).join('') + '</div>' +
+    '<div class="bs-riga" style="align-items:center"><span class="mut" style="font-size:11px;flex:none">capitale finto per bot $</span><input class="bs-inp" id="pacBudget" type="number" min="10" step="10" value="' + h(V.budget) + '" style="max-width:90px"></div>' +
+    '<div class="bs-riga" style="margin-top:6px;align-items:center"><span class="' + (troppi ? 'dn' : n ? 'up' : 'mut') + '" style="font-size:12px;flex:1">' + n + ' bot' + (troppi ? ' · massimo ' + P.MAX : '') + '</span>' +
+    '<button class="bs-hb" style="flex:none" data-az="pacCrea"' + (!n || troppi ? ' disabled' : '') + '>📦 CREA ' + n + ' BOT</button></div></div>';
+}
+const segno = x => (x > 0 ? '+' : '') + x.toFixed(2);
+function sezPacchetto(P) {
+  const S = BS.app.S, B = BS.pacchetto.bots(S, P.id), R = BS.pacchetto.righe(S, P), acc = B.filter(b => b.acceso).length;
+  const tot = R.reduce((s, r) => s + (r.pnlUsd || 0), 0), op = R.reduce((s, r) => s + r.operazioni, 0), giorni = Math.max(0, Math.floor((BS.app.ctx.ora() - (P.t || 0)) / 86400e3));
+  const toks = [...new Set(R.map(r => r.token))], strs = [...new Set(R.map(r => r.strategia))];
+  const cella = r => !r ? '<td class="mut">—</td>' : '<td><b class="' + ((r.pnlUsd || 0) > 0 ? 'up' : (r.pnlUsd || 0) < 0 ? 'dn' : 'mut') + '">' + segno(r.pnlUsd || 0) + '</b><i>' + r.operazioni + ' op' + (r.aperte ? ' · ' + r.aperte + '●' : '') + '</i></td>';
+  const mx = '<table class="bs-mx"><tr><th></th>' + toks.map(t => '<th>' + h(t) + '</th>').join('') + '</tr>' +
+    strs.map(st => { const r0 = R.find(r => r.strategia === st); return '<tr><th>' + h(BS.pacchetto.nomeStrat(st)) + ' <i class="mut" style="font-style:normal">' + h(r0 ? r0.tf : '') + '</i></th>' + toks.map(t => cella(R.find(r => r.strategia === st && r.token === t))).join('') + '</tr>'; }).join('') + '</table>';
+  const ap = !!UI.V.aperte['pacB' + P.id];
+  return UI.sez('pac' + P.id, h(P.nome), B.length + ' bot · <span class="' + (tot > 0 ? 'up' : tot < 0 ? 'dn' : '') + '">' + segno(tot) + '</span>', () =>
+    '<div class="mut" style="font-size:11px">' + giorni + ' giorni · ' + op + ' operazioni chiuse · ' + acc + '/' + B.length + ' accesi · $' + P.budget + ' finti per bot' + UI.qm('Ogni casella: risultato delle operazioni chiuse in $ (simulazione) e numero di operazioni; ● = posizioni ancora aperte. Pochi giorni dicono poco: guarda le caselle con più operazioni. I numeri completi (vincenti, perdita peggiore, calo massimo, ore in posizione) sono nella 📋 Diagnosi.') + '</div>' + mx +
+    '<div class="bs-riga" style="margin-top:6px"><button class="bs-q bs-pw' + (acc ? ' bs-off' : '') + '" data-az="pacOnOff" data-p="' + h(P.id) + '">' + (acc ? '⏹ Spegni tutti' : '▶ Accendi tutti') + '</button>' +
+    '<button class="bs-q" data-az="pacBot" data-p="' + h(P.id) + '">' + (ap ? '▲ Nascondi bot' : '▼ Mostra bot') + '</button><button class="bs-q bs-dg" style="flex:none" data-az="pacElimina" data-p="' + h(P.id) + '">🗑</button></div>' +
+    (ap ? ordina(B).map(card).join('') : ''));
+}
+function bannerRecupero() {
+  let n = 0; try { const t = localStorage.getItem(BS.stato.RECUPERO); n = t ? (JSON.parse(t).bots || []).length : 0; } catch (e) { /* niente */ }
+  return n ? '<div class="bs-gialla" style="margin:6px 0"><span>♻️ trovata una copia con ' + n + ' bot · si recupera in Impostazioni → Avanzate → Backup</span></div>' : '';
+}
 UI.pagine.bot = function () {
-  const S = BS.app.S, B = S.bots, BR = B.filter(b => b.modo === 'reale');
-  let x = barra() + '<div id="frTot">' + (BR.length ? hud(BR, true) : '') + hud(B.filter(b => b.modo !== 'reale'), false) + '</div>' +
-    '<div class="bs-riga" style="justify-content:flex-start"><button class="bs-hb" style="flex:none" data-az="nuovoBot">＋ CREA BOT</button>' + UI.qm('Crea un bot spento con impostazioni pronte: controllale in Dettagli → Impostazioni e accendilo. Per partire guidati: Impostazioni → Avanzate → procedura guidata.') + '<span></span></div>';
-  x += B.length ? ordina(B).map(card).join('') : '<div class="bs-b bs-vuoto">Nessun bot.<br><button class="bs-hb" style="margin-top:8px" data-az="guida">🧭 PROCEDURA GUIDATA</button></div>';
+  const S = BS.app.S, idP = new Set((S.pacchetti || []).map(p => p.id)), B = S.bots.filter(b => !b.pacchetto || !idP.has(b.pacchetto)), BR = S.bots.filter(b => b.modo === 'reale');
+  let x = barra() + bannerRecupero() + '<div id="frTot">' + (BR.length ? hud(BR, true) : '') + (B.some(b => b.modo !== 'reale') || !(S.pacchetti || []).length ? hud(B.filter(b => b.modo !== 'reale'), false) : '') + '</div>' +
+    '<div class="bs-riga" style="justify-content:flex-start"><button class="bs-hb" style="flex:none" data-az="nuovoBot">＋ CREA BOT</button>' + UI.qm('Crea un bot spento con impostazioni pronte: controllale in Dettagli → Impostazioni e accendilo. Per partire guidati: Impostazioni → Avanzate → procedura guidata.') +
+    '<button class="bs-hb' + (UI.V.pacForm ? ' on' : '') + '" style="flex:none" data-az="pacForm">📦 PACCHETTO</button>' + UI.qm('Tanti bot insieme in simulazione: ogni token con ogni strategia, per confrontarle. I bot del pacchetto stanno nel suo riquadro e non entrano nei totali della simulazione qui sopra.') + '<span></span></div>';
+  if (UI.V.pacForm) x += formPacchetto();
+  x += (S.pacchetti || []).map(sezPacchetto).join('');
+  x += B.length ? ordina(B).map(card).join('') : (S.pacchetti || []).length ? '' : '<div class="bs-b bs-vuoto">Nessun bot.<br><button class="bs-hb" style="margin-top:8px" data-az="guida">🧭 PROCEDURA GUIDATA</button></div>';
 
   return x;
 };
@@ -255,6 +293,30 @@ function barra() {
 
 // ---------- azioni ----------
 Object.assign(UI.azioni, {
+  pacForm: () => { UI.V.pacForm = !UI.V.pacForm; UI.render(); },
+  pacTok: el => { const V = PV(), v = el.dataset.v; V.tokens = V.tokens.includes(v) ? V.tokens.filter(x => x !== v) : V.tokens.concat(v); UI.render(); },
+  pacStr: el => { const V = PV(), v = el.dataset.v; V.strategie = V.strategie.includes(v) ? V.strategie.filter(x => x !== v) : V.strategie.concat(v); UI.render(); },
+  pacTf: el => { PV().tf = el.dataset.v; UI.render(); },
+  pacCrea: async () => {
+    const A = BS.app, V = PV(), inp = document.getElementById('pacBudget'), budget = inp ? +inp.value : V.budget;
+    if (!(budget >= 10)) { UI.avvisa('Capitale finto per bot: almeno 10 $'); return; }
+    V.budget = budget; const n = V.tokens.length * V.strategie.length;
+    if (!await UI.chiedi({titolo: 'Creare ' + n + ' bot?', testo: V.tokens.length + ' token × ' + V.strategie.length + ' strategie, in SIMULAZIONE (soldi finti), accesi, $' + budget + ' finti ciascuno.', ok: 'CREA'})) return;
+    const r = BS.pacchetto.crea(A.S, V, A.ctx.ora());
+    A.ctx.log(null, '📦 creato ' + r.pacchetto.nome + ': ' + r.bots.length + ' bot in simulazione (' + V.tokens.map(BS.u.nome).join(', ') + ' × ' + V.strategie.map(BS.pacchetto.nomeStrat).join(', ') + ')', 'info');
+    UI.V.pacForm = false; UI.V.aperte['pac' + r.pacchetto.id] = true; UI.salvaUI(); A.salva(); UI.render(); A.giroOra();
+  },
+  pacOnOff: el => {
+    const A = BS.app, id = el.dataset.p, on = !BS.pacchetto.bots(A.S, id).some(b => b.acceso), n = BS.pacchetto.accendi(A.S, id, on, A.ctx.ora());
+    A.ctx.log(null, '📦 ' + (on ? '▶ accesi ' : '⏹ spenti ') + n + ' bot del pacchetto', 'info'); A.salva(); UI.render(); if (on) A.giroOra();
+  },
+  pacBot: el => { const k = 'pacB' + el.dataset.p; UI.V.aperte[k] = !UI.V.aperte[k]; UI.salvaUI(); UI.render(); },
+  pacElimina: async el => {
+    const A = BS.app, P = (A.S.pacchetti || []).find(p => p.id === el.dataset.p); if (!P) return;
+    const B = BS.pacchetto.bots(A.S, P.id), re = B.filter(b => b.modo === 'reale').length;
+    if (!await UI.chiedi({titolo: 'Eliminare ' + P.nome + '?', testo: B.length - re + ' bot in simulazione spariscono, con le loro posizioni simulate. Le operazioni chiuse restano nel diario.' + (re ? ' ' + re + ' bot passati al reale restano, fuori dal pacchetto.' : '') + ' Se ti servono i risultati, fai prima la 📋 Diagnosi.', ok: 'ELIMINA', rosso: true})) return;
+    const n = BS.pacchetto.elimina(A.S, P.id); A.ctx.log(null, '🗑 eliminato ' + P.nome + ' (' + n + ' bot)', 'info'); A.salva(); UI.render();
+  },
   ordMenu: () => { UI.V.ordAperto = !UI.V.ordAperto; UI.render(); },
   ordSet: el => { const k = el.dataset.v, O = UI.V.ord; UI.V.ord = O.k === k ? {k, d: -O.d} : {k, d: 1}; UI.V.ordAperto = false; try { localStorage.setItem('aitol_ord', JSON.stringify(UI.V.ord)); } catch (e) {} UI.render(); },
   miniSw: () => { UI.V.mini = !UI.V.mini; UI.V.miniAperti = {}; try { localStorage.setItem('aitol_mini', JSON.stringify(UI.V.mini)); } catch (e) {} document.body.classList.toggle('mini', UI.V.mini); if (UI.V.mini) Object.keys(UI.V.aperte).forEach(k => { UI.V.aperte[k] = false; }); UI.render(); },
