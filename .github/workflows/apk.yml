@@ -39,17 +39,6 @@ jobs:
           node -e "const fs=require('fs');const f=['capacitor.config.json','capacitor.config.ts'].find(x=>fs.existsSync(x));let c={appId:'it.aitol.app',appName:'AITOL',webDir:'www'};if(f==='capacitor.config.json')c=JSON.parse(fs.readFileSync(f));if(f&&f!=='capacitor.config.json')fs.unlinkSync(f);c.plugins=Object.assign({},c.plugins,{Nodejs:{nodeDir:'nodejs',startMode:'auto'}});fs.writeFileSync('capacitor.config.json',JSON.stringify(c,null,2));console.log(JSON.stringify(c))"
           npx cap add android
           npx cap sync android
-      - name: Controllo del plugin Node.js (nomi ed eventi)
-        working-directory: app
-        run: |
-          P=node_modules/@capawesome/capacitor-nodejs
-          grep -rhoE '@CapacitorPlugin\(name *= *"[^"]+"' $P/android/src | head -3 || true
-          grep -rnE 'notifyListeners\(' $P/android/src | head -5 || true
-          grep -rnE '"(eventName|args)"' $P/android/src | head -8 || true
-          find $P -type f \( -iname '*.js' -o -iname '*.cjs' \) -not -path '*/node_modules/*' -not -path '*/dist/*' | head -20
-          cat $P/ios/Sources/NodejsPlugin/Assets/builtin_modules/bridge/index.js | head -150
-          grep -rn "datadir\|DATADIR\|getBaseDir" $P/android/src/main/java | head -5
-
       - name: Chiave di firma
         run: |
           if [ -n "$AITOL_KS_PASS" ]; then

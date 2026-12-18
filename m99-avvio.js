@@ -99,7 +99,10 @@ async function diagnosiSottofondo(rientro) {
     const giri = +(localStorage.getItem('aitol_giriFatti') || 0) - (infoPrima.giri || 0), dur = +(localStorage.getItem('aitol_giroDurata') || 0);
     const nb = inf.battiti - infoPrima.battiti, ug = +(localStorage.getItem('aitol_giroServ') || 0), f = t => t ? new Date(t).toLocaleTimeString('it-IT', {hour: '2-digit', minute: '2-digit'}) : '—';
     const fuori = Date.now() - infoPrima.t;
-    if (fuori > 5 * 60e3) {
+    if (fuori > 5 * 60e3 && A.motore && A.motore.attivo) {   // 🧠 i giri li fa il motore nel servizio: conto quelli
+      const gm = (inf.giriMotore || 0) - (infoPrima.giriMotore || 0), att = Math.floor(fuori / (A.S.impostazioni.cicloSec * 1000));
+      A.ctx.log(null, '🔋 sottofondo: fuori ' + Math.round(fuori / 60e3) + ' min · giri del motore nel servizio ' + gm + ' su ~' + att + (gm >= att * 0.5 ? ' → regolare' : ' → pochi giri (rete lenta o telefono che rallenta Node.js)'), gm >= att * 0.5 ? 'info' : 'avviso');
+    } else if (fuori > 5 * 60e3) {
       const atteso = Math.floor(fuori / (A.S.impostazioni.cicloSec * 1000));
       const esito = !inf.servizio && nb < atteso * 0.5 ? 'il servizio è stato CHIUSO da Android (impostazioni batteria del telefono)'
         : nb >= atteso * 0.5 && (!ug || Date.now() - ug > 10 * 60e3) ? 'il servizio era VIVO ma la pagina del bot era ferma'
@@ -250,7 +253,8 @@ function avviaMotore() {
     clearInterval(A.timer);
     A.giroOra = async () => M.manda({tipo: 'giro'});
     A.riavviaTimer = () => {};
-    A.salva = () => { if (!base) return; const ops = BS.specchio.diff(base, A.S); if (ops.length) { M.manda({tipo: 'patch', ops}); base = JSON.parse(JSON.stringify(A.S)); } };
+    A.salva = () => { if (!base) return; const ops = BS.specchio.diff(base, A.S); if (ops.length) { M.manda({tipo: 'patch', ops}); base = JSON.parse(JSON.stringify(A.S)); }
+      if (A.S.impostazioni.telefono.motore === false) torna('spento da te nelle impostazioni'); };
     const sovrascrivi = () => {   // le righe scritte dalla pagina vanno nel log del motore (le notifiche le fa il motore)
       A.ctx.log = (bot, testo, tipo) => { BS.stato.log(A.S, A.ctx.ora(), bot, testo, tipo); M.manda({tipo: 'log', bot: bot ? bot.id : null, testo, tipoLog: tipo}); };
       A.ctx.erroriRete = () => Object.keys(M.rete).filter(k => M.rete[k] && M.rete[k].ok === false);
@@ -273,7 +277,12 @@ function avviaMotore() {
   });
   // finché il motore non risponde: «ciao» ogni 3 s; dopo 30 s si lavora dalla pagina
   ciaoT = setInterval(() => { if (M.attivo) { clearInterval(ciaoT); return; } ciao(); }, 3000); ciao();
-  setTimeout(() => { if (M.attivo) return; clearInterval(ciaoT); abbandonato = true; M.manda({tipo: 'stop'}); A.motore = null; A.giroOra = giroPagina; A.salva = salvaPagina; A.sostituisci = sostPagina; A.collegaReale = collegaPagina; modoPagina('nessuna risposta in 30 s'); }, 30e3);
+  // ritorno alla pagina (motore muto, o spento da te): il motore si ferma («stop») e i giri li fa la pagina
+  function torna(motivo) {
+    if (abbandonato) return; clearInterval(ciaoT); abbandonato = true; M.manda({tipo: 'stop'}); A.motore = null;
+    A.giroOra = giroPagina; A.salva = salvaPagina; A.sostituisci = sostPagina; A.collegaReale = collegaPagina; collega(); A.salva(); modoPagina(motivo);
+  }
+  setTimeout(() => { if (!M.attivo) torna('nessuna risposta in 30 s'); }, 30e3);
   return true;
 }
 if (!avviaMotore()) { A.riavviaTimer(); A.giroOra(); }
