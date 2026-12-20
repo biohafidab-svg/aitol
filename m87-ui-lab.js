@@ -4,6 +4,7 @@
 'use strict';
 const u = BS.u, h = u.esc, UI = BS.ui;
 UI.V.lab = UI.V.lab || {tfs: ['1h', '4h'], ordine: 'auto', prog: null, filtro: 'buone'};
+UI.V.lab.var = UI.V.lab.var || ['base'];   // 🚪 uscite da provare: varianti fisse e «bot:N» (uscite di un tuo bot)
 UI.V.inj = {testo: '', anteprima: null, fonte: ''};
 const LINK_OK = /^https:\/\/(raw\.githubusercontent\.com|gist\.githubusercontent\.com)\//;
 
@@ -25,23 +26,45 @@ function righeFiltrate() {
   return R.filter(r => f === 'tutte' || ['confermata', 'candidata', 'debole'].includes(r.label)).sort((a, b) => ord.indexOf(a.label) - ord.indexOf(b.label) || (b.tV || 0) - (a.tV || 0));
 }
 const simboliLab = () => Array.from(new Map(BS.UNIVERSI.eco.lista.concat(BS.UNIVERSI.grandi.lista, BS.app.S.bots.flatMap(b => b.universo.lista)).map(x => [x.sym, x])).values()).slice(0, 25);   // più crypto = più operazioni per prova
+// bot di cui si possono provare le uscite (i tuoi, non quelli del pacchetto né del Lab)
+const botUscite = () => BS.app.S.bots.filter(b => !b.pacchetto && !b.lab).slice(0, 8);
+function variantiScelte() {
+  const out = [];
+  UI.V.lab.var.forEach(id => {
+    if (BS.lab.VARIANTI[id]) out.push({id});
+    else if (id.startsWith('bot:')) { const b = BS.app.S.bots.find(x => x.id === +id.slice(4)); if (b) out.push({id, nome: 'uscite di «' + b.nome + '»', uscite: BS.u.copia(b.uscite)}); }
+  });
+  return out.length ? out : [{id: 'base'}];
+}
+function confronto(lab) {
+  const G = BS.lab.confrontoUscite(lab); if (!G.length) return '';
+  const nome = st => (BS.strategie.ELENCO[st] || {nome: st}).nome;
+  return UI.sez('labCfr', '🚪 Confronto delle uscite', G.length + ' strategie', () => '<div class="mut" style="font-size:10.5px;margin-bottom:4px">media per operazione nella VERIFICA (ultimo 30% della storia, costi inclusi). Solo informazione: decide il giudizio con la correzione per il numero di prove.' + UI.qm('Ogni riga è la stessa strategia, sulle stesse candele, con uscite diverse, simulate come nel bot vero: stop prima dell\'obiettivo se la candela tocca entrambi, pareggio, trailing, scadenza e uscita della strategia. Se una variante è molto meglio delle altre ma resta «scartata» o «debole», il vantaggio può essere fortuna: aspetta la conferma.') + '</div>' +
+    G.map(g => '<div class="bs-et" style="margin-top:6px">' + h(nome(g.strat)) + ' · ' + g.tf + '</div>' + g.v.sort((a, b) => (b.mV || 0) - (a.mV || 0)).map((x, i) =>
+      '<div class="bs-tr"><span>' + (i === 0 && x.nV ? '🏁 ' : '') + h(x.nome) + '</span><span class="' + ((x.mV || 0) > 0 ? 'up' : 'dn') + '">' + (x.nV ? u.pct(x.mV) : '—') + '</span><span class="mut">' + (x.nV || 0) + ' op · t ' + (x.tV || 0).toFixed(2) + '</span><span class="bs-lab ' + ({confermata: 'conf', candidata: 'cand', debole: 'dub', scartata: 'scar'}[x.label] || 'non') + '">' + h(x.label.toUpperCase()) + '</span></div>').join('')).join(''));
+}
 UI.labSezione = function () {
-  const V = UI.V.lab, lab = BS.app.S.lab, simb = simboliLab(), strat = BS.strategie.attive(), m = strat.length * V.tfs.length;
+  const V = UI.V.lab, lab = BS.app.S.lab, simb = simboliLab(), strat = BS.strategie.attive(), nv = variantiScelte().length, m = strat.length * V.tfs.length * nv;
   const corpo = () => {
     let x = UI.et('TIMEFRAME', 'Più timeframe = più prove = soglia più severa (correzione per il numero di prove).') +
       '<div class="bs-seg">' + BS.TF_ELENCO.map(t => '<button data-az="labTf" data-v="' + t + '"' + (V.tfs.includes(t) ? ' class="on"' : '') + '>' + t + '</button>').join('') + '</div>' +
       UI.et('ORDINE') + UI.seg('v:lab.ordine', V.ordine, [['auto', 'consigliato'], ['mercato', 'mercato'], ['limite', 'limite']]) +
-      '<div class="mut" style="font-size:11px;margin:6px 0">' + strat.length + ' strategie accese × ' + V.tfs.length + ' timeframe = <b>' + m + '</b> prove, ognuna su ' + simb.length + ' crypto insieme · soglia della migliore t ≥ ' + BS.lab.invPhi(1 - BS.LAB_SOGLIE.alfa / Math.max(1, m)).toFixed(2) + '</div>' +
+      UI.et('USCITE DA PROVARE', 'Ogni strategia viene provata con ogni tipo di uscita scelto, simulato come nel bot vero (pareggio, trailing, scadenza, stop prima dell\'obiettivo). Puoi provare anche le uscite di un tuo bot. Più uscite = più prove = soglia più severa.') +
+      '<div class="bs-seg">' + Object.entries(BS.lab.VARIANTI).map(([id, x]) => '<button data-az="labVar" data-v="' + id + '"' + (V.var.includes(id) ? ' class="on"' : '') + '>' + h(x.nome) + '</button>').join('') +
+      botUscite().map(b => '<button data-az="labVar" data-v="bot:' + b.id + '"' + (V.var.includes('bot:' + b.id) ? ' class="on"' : '') + '>🤖 ' + h(b.nome) + '</button>').join('') + '</div>' +
+      '<div class="mut" style="font-size:11px;margin:6px 0">' + strat.length + ' strategie accese × ' + V.tfs.length + ' timeframe' + (nv > 1 ? ' × ' + nv + ' uscite' : '') + ' = <b>' + m + '</b> prove, ognuna su ' + simb.length + ' crypto insieme · soglia della migliore t ≥ ' + BS.lab.invPhi(1 - BS.LAB_SOGLIE.alfa / Math.max(1, m)).toFixed(2) + '</div>' +
       UI.ck('🧪 Lab automatico in simulazione', 'v:labAuto', BS.app.S.impostazioni.labAuto, 'Quando una prova diventa CANDIDATA, il Lab crea e accende da solo un bot «LAB · strategia · timeframe» in SIMULAZIONE (al massimo ' + BS.lab.LAB_MAX + ' accesi) per raccogliere le operazioni dal vivo che servono alla conferma. Se dal vivo non conferma, il bot si spegne da solo. Il REALE resta sempre una tua scelta, con le due conferme.', 'labAutoSw') +
-      (V.prog ? '<div class="bs-blu">⏳ ' + V.prog.k + '/' + V.prog.m + ' · ' + h(V.prog.t) + '</div>' : '<button class="bs-hb bs-larga" style="justify-content:center" data-az="labAvvia">🧪 AVVIA IL LAB</button>');
+      (V.prog ? '<div class="bs-blu">⏳ ' + (V.prog.m ? V.prog.k + '/' + V.prog.m + ' · ' : '') + h(V.prog.t) + (BS.app.motore && BS.app.motore.attivo ? ' · 🧠 nel servizio: continua anche a schermo spento' : ' · tieni l\'app aperta') + '</div>' : '<button class="bs-hb bs-larga" style="justify-content:center" data-az="labAvvia">🧪 AVVIA IL LAB</button>');
     if (lab && lab.righe) {
       const R = righeFiltrate(), n = k => lab.righe.filter(r => r.label === k).length;
       const mg = lab.migliore;
       x += '<div class="mut" style="font-size:10px;margin-top:8px">ultimo giudizio ' + u.dataOra(lab.t) + ' · ' + lab.m + ' prove' + (lab.simboli ? ' · ' + lab.simboli + ' crypto' : '') + '</div>' +
-        (mg ? '<div class="bs-blu">🏁 migliore: <b>' + h((BS.strategie.ELENCO[mg.strat] || {nome: mg.strat}).nome) + ' · ' + mg.tf + '</b> · t = ' + mg.t.toFixed(2) + ' · serve ' + mg.serve.toFixed(2) + (mg.t >= mg.serve ? ' ✓' : ' (manca ' + (mg.serve - mg.t).toFixed(2) + ')') + '</div>' : '') +
+        (Object.keys(lab.errori || {}).length ? '<div class="bs-gialla"><span>📡 storia non scaricata dopo 3 tentativi: ' + h(Object.keys(lab.errori).map(k => u.nome(k.split('|')[0]) + ' ' + k.split('|')[1]).join(', ')) + ' · motivo: ' + h(Array.from(new Set(Object.values(lab.errori))).slice(0, 2).join(' / ')) + '</span></div>' : '') +
+        (mg ? '<div class="bs-blu">🏁 migliore: <b>' + h((BS.strategie.ELENCO[mg.strat] || {nome: mg.strat}).nome) + ' · ' + mg.tf + (mg.variante && mg.variante !== 'base' ? ' · ' + h(mg.varNome) : '') + '</b> · t = ' + mg.t.toFixed(2) + ' · serve ' + mg.serve.toFixed(2) + (mg.t >= mg.serve ? ' ✓' : ' (manca ' + (mg.serve - mg.t).toFixed(2) + ')') + '</div>' : '') +
         '<div class="bs-tk"><div><b class="up">' + n('confermata') + '</b>confermate</div><div><b style="color:#58a6ff">' + n('candidata') + '</b>candidate</div><div><b class="yel">' + n('debole') + '</b>deboli</div><div><b class="dn">' + n('scartata') + '</b>scartate</div><div><b>' + n('pochi dati') + '</b>pochi dati</div></div>' +
+        confronto(lab) +
         UI.seg('v:lab.filtro', V.filtro, [['buone', 'solo promettenti'], ['tutte', 'tutte']]) +
-        (R.length ? R.slice(0, 40).map(r => '<div class="bs-tr bs-labr"><span><b>' + h((BS.strategie.ELENCO[r.strat] || {nome: r.strat}).nome) + '</b> · ' + r.tf + ' · ' + (r.sym === '*' ? (r.nSym || 0) + ' crypto' + (r.crypto && r.crypto.length ? ' (meglio: ' + h(r.crypto.map(u.nome).join(', ')) + ')' : '') : h(u.nome(r.sym))) + '</span><span class="bs-lab ' + ({confermata: 'conf', candidata: 'cand', debole: 'dub', scartata: 'scar'}[r.label] || 'non') + '">' + h(r.label.toUpperCase()) + '</span>' +
+        (R.length ? R.slice(0, 40).map(r => '<div class="bs-tr bs-labr"><span><b>' + h((BS.strategie.ELENCO[r.strat] || {nome: r.strat}).nome) + '</b> · ' + r.tf + (r.variante && r.variante !== 'base' ? ' · 🚪 ' + h(r.varNome || r.variante) : '') + ' · ' + (r.sym === '*' ? (r.nSym || 0) + ' crypto' + (r.crypto && r.crypto.length ? ' (meglio: ' + h(r.crypto.map(u.nome).join(', ')) + ')' : '') : h(u.nome(r.sym))) + '</span><span class="bs-lab ' + ({confermata: 'conf', candidata: 'cand', debole: 'dub', scartata: 'scar'}[r.label] || 'non') + '">' + h(r.label.toUpperCase()) + '</span>' +
           '<span class="mut">' + (r.nV ? 'verifica ' + r.nV + ' op · ' + u.pct(r.mV) + ' · t ' + (r.tV || 0).toFixed(2) : h(r.nota || 'poche operazioni')) + (r.base === 'candidata' ? ' · dal vivo ' + (r.nVivo || 0) + '/' + BS.LAB_SOGLIE.minVivo : '') + '</span>' +
           '<span class="mut">' + (r.pFortuna != null ? 'fortuna ' + (r.pFortuna < 0.001 ? '<0,1%' : Math.round(r.pFortuna * 100) + '%') : '') + '</span></div>').join('') : '<div class="mut" style="padding:6px">nessuna combinazione promettente</div>');
     }
@@ -83,14 +106,18 @@ Object.assign(UI.azioni, {
   },
   labAutoSw: () => { const I = BS.app.S.impostazioni; I.labAuto = !I.labAuto; BS.app.ctx.log(null, '🧪 Lab automatico ' + (I.labAuto ? 'acceso' : 'spento'), 'info'); BS.app.salva(); UI.render(); },
   labTf: el => { const L = UI.V.lab.tfs, t = el.dataset.v; UI.V.lab.tfs = L.includes(t) ? (L.length > 1 ? L.filter(x => x !== t) : L) : L.concat([t]); UI.render(); },
+  labVar: el => { const L = UI.V.lab.var, v = el.dataset.v; UI.V.lab.var = L.includes(v) ? (L.length > 1 ? L.filter(x => x !== v) : L) : L.concat([v]); UI.render(); },
   labAvvia: async () => {
-    const A = BS.app, V = UI.V.lab, simb = simboliLab().map(x => x.sym), strat = BS.strategie.attive(), m = strat.length * V.tfs.length * simb.length;
+    const A = BS.app, V = UI.V.lab, simb = simboliLab().map(x => x.sym), strat = BS.strategie.attive(), varianti = variantiScelte(), m = strat.length * V.tfs.length * varianti.length * simb.length;
     if (m > 600 && !await UI.chiedi({titolo: 'Tante prove', testo: m + ' prove: ci vorrà qualche minuto e la soglia sarà molto severa. Continuo?', ok: 'AVVIA'})) return;
+    const o = {strategie: strat, simboli: simb, tfs: V.tfs, ordine: V.ordine === 'auto' ? null : V.ordine, varianti};
+    // 🧠 con il motore nel servizio il Lab gira lì (continua a schermo spento); altrimenti nella pagina
+    if (A.motore && A.motore.attivo) { V.prog = {k: 0, m: 0, t: 'avvio il Lab nel servizio…'}; UI.render(); A.motore.manda({tipo: 'lab', o}); return; }
     V.prog = {k: 0, m, t: 'scarico le candele…'}; UI.render();
     try {
-      await BS.lab.esegui({S: A.S, fonte: A.fonte, strategie: strat, simboli: simb, tfs: V.tfs, ordine: V.ordine === 'auto' ? null : V.ordine, ora: A.ctx.ora,
-        onProg: (k, mm, c) => { V.prog = {k, m: mm, t: (c.scarico ? 'scarico la storia di ' : '') + (c.scarico ? '' : (BS.strategie.ELENCO[c.st] || {}).nome + ' · ') + u.nome(c.sym) + ' · ' + c.tf}; if (c.scarico || k % 4 === 0) UI.render(); }});
-      const R = A.S.lab.righe; A.ctx.log(null, '🧪 Lab: ' + R.length + ' prove · ' + R.filter(r => r.label === 'candidata').length + ' candidate · ' + R.filter(r => r.label === 'confermata').length + ' confermate · ' + R.filter(r => r.label === 'debole').length + ' deboli · ' + R.filter(r => r.label === 'scartata').length + ' scartate · ' + R.filter(r => r.label === 'pochi dati').length + ' con pochi dati · operazioni medie per prova ' + A.S.lab.opMedie + (A.S.lab.senzaStoria.length ? ' · ⚠ senza storia: ' + A.S.lab.senzaStoria.map(u.nome).join(', ') : '') + ((A.S.lab.falliti || []).length ? ' · 📡 scaricamento fallito (rete), da rifare: ' + A.S.lab.falliti.map(u.nome).join(', ') : '') + (A.S.lab.migliore ? ' · migliore ' + (BS.strategie.ELENCO[A.S.lab.migliore.strat] || {}).nome + ' ' + A.S.lab.migliore.tf + ' t=' + A.S.lab.migliore.t.toFixed(2) + ' (serve ' + A.S.lab.migliore.serve.toFixed(2) + ')' : ''), 'info');
+      await BS.lab.esegui(Object.assign({S: A.S, fonte: A.fonte, ora: A.ctx.ora,
+        onProg: (k, mm, c) => { V.prog = {k, m: mm, t: c.riprova ? '📡 riprovo ' + c.n + ' storie non scaricate (tentativo ' + (c.giro + 1) + ' di 3)…' : c.scarico ? 'scarico la storia di ' + u.nome(c.sym) + ' · ' + c.tf : (BS.strategie.ELENCO[c.st] || {}).nome + ' · ' + c.tf + (c.v ? ' · ' + c.v : '') + ' · ' + u.nome(c.sym)}; if (c.scarico || c.riprova || k % 4 === 0) UI.render(); }}, o));
+      A.ctx.log(null, BS.lab.riassunto(A.S.lab), 'info');
       BS.lab.automatico(A.ctx);
     } catch (e) { UI.avvisa('Lab interrotto: ' + e.message); }
     V.prog = null; A.salva(); UI.render();

@@ -822,14 +822,15 @@ P.push(
     const S = BS.config.nuovoStato ? BS.config.nuovoStato() : {impostazioni: BS.config.impostazioniBase ? BS.config.impostazioniBase() : null};
     let prove = 0; const fonte = {storia: async () => { prove++; throw new Error('nessuna risposta'); }, candele: async () => { throw new Error('nessuna risposta'); }};
     const {S: S2} = BS.prove.ambiente({});
-    await BS.lab.esegui({S: S2, fonte, strategie: ['trend'], simboli: ['ZZZUSDT'], tfs: ['1h'], ordine: null, ora: () => 1e12});
+    await BS.lab.esegui({S: S2, fonte, strategie: ['trend'], simboli: ['ZZZUSDT'], tfs: ['1h'], ordine: null, ora: () => 1e12, pause: [0, 0]});
     const r = S2.lab.righe[0];
-    atteso(prove === 2 && /scaricamento fallito/.test(r.nota) && S2.lab.falliti.includes('ZZZUSDT') && !S2.lab.senzaStoria.includes('ZZZUSDT'), 'Lab: ' + prove + ' prove · ' + r.nota);
+    atteso(prove === 6 && /scaricamento fallito/.test(r.nota) && S2.lab.falliti.includes('ZZZUSDT') && !S2.lab.senzaStoria.includes('ZZZUSDT') && S2.lab.errori['ZZZUSDT|1h'] === 'nessuna risposta', 'Lab: ' + prove + ' prove · ' + r.nota + ' · ' + JSON.stringify(S2.lab.errori));
+    atteso(/dopo 3 tentativi: ZZZ 1h \(motivo: nessuna risposta\)/.test(BS.lab.riassunto(S2.lab)), 'riassunto: ' + BS.lab.riassunto(S2.lab));
     const m0 = BS.dex.MAPPA; BS.dex.MAPPA = Object.assign({}, m0, {pumpX: {s: 'PUMPUSDT'}});
     try {
       atteso(BS.antitruffa.valuta(null, {mint: 'pumpX'}).livello === 'giallo' && BS.antitruffa.valuta(null, {mint: 'altro'}).livello === 'rosso', 'semaforo: su Binance doveva essere giallo');
     } finally { BS.dex.MAPPA = m0; }
-    return 'Lab: 2 tentativi, «scaricamento fallito» · semaforo: giallo se su Binance';
+    return 'Lab: 3 giri di tentativi, motivo salvato · semaforo: giallo se su Binance';
   }},
   {nome: '📊 Ordine limite scappato: si segue anche «e se avessi comprato a mercato»', async fn() {
     const {S, ctx} = BS.prove.ambiente({candele: {SOLUSDT: BS.prove.serie(300, 1)}, prezzi: {SOLUSDT: 120}});
@@ -953,6 +954,50 @@ P.push(
     let b = await prova(100.5); atteso(b.ordini.length === 1, 'limite 5 ATR sotto il prezzo: non doveva essere annullato subito');
     b = await prova(101.5); atteso(b.ordini.length === 0, 'salito di oltre 1 ATR sopra il prezzo di partenza: doveva annullare');
     return 'resta in attesa · annulla solo se scappa davvero';
+  }},
+  {nome: '🚪 Lab con uscite diverse: una prova per variante (uscite vere del bot), Holm più severo, confronto, la conferma vale per le uscite provate', async fn() {
+    const {S} = BS.prove.ambiente({}), K = BS.prove.serie(2000, 7);
+    const fonte = {storia: async () => K, candele: async () => K};
+    const b4 = BS.prove.bot(S, {nome: 'Bot 4'}); b4.uscite.trailing.distAtr = 1.3; b4.uscite.pareggio.attivaAtr = 0.74;
+    const varianti = [{id: 'base'}, {id: 'soloStopObiettivo'}, {id: 'bot:' + b4.id, nome: 'uscite di «Bot 4»', uscite: BS.u.copia(b4.uscite)}];
+    await BS.lab.esegui({S, fonte, strategie: ['trend', 'rottura'], simboli: ['SOLUSDT', 'JUPUSDT'], tfs: ['1h'], ordine: null, ora: () => 1e12, varianti, pause: [0, 0]});
+    const R = S.lab.righe;
+    atteso(R.length === 6 && S.lab.m === 6 && new Set(R.map(r => r.variante)).size === 3, 'dovevano essere 2 strategie × 3 uscite: ' + R.map(r => r.strat + '/' + r.variante).join(' '));
+    const t = R.filter(r => r.strat === 'trend'); atteso(t.some(r => r.nS > 0), 'nessuna operazione');
+    atteso(new Set(t.map(r => r.mS.toFixed(6))).size > 1, 'le uscite diverse dovevano dare risultati diversi');
+    atteso(R.find(r => r.variante === 'soloStopObiettivo').uscite.pareggio.attivo === false && !R.find(r => r.variante === 'base').uscite, 'uscite salvate nella riga');
+    atteso(BS.lab.confrontoUscite(S.lab).length === 2 && BS.lab.confrontoUscite(S.lab)[0].v.length === 3, 'confronto delle uscite');
+    // riconoscere la variante di un bot e far valere la conferma solo per le uscite provate
+    const nuovo = BS.prove.bot(S, {nome: 'Nuovo'}), senza = BS.prove.bot(S, {nome: 'Senza'}); senza.uscite = BS.lab.usciteDi('soloStopObiettivo');
+    atteso(BS.lab.varianteDi(nuovo.uscite) === 'base' && BS.lab.varianteDi(senza.uscite) === 'soloStopObiettivo' && BS.lab.varianteDi(b4.uscite) === null, 'varianteDi');
+    const rS = R.find(r => r.strat === 'trend' && r.variante === 'soloStopObiettivo'), rB = R.find(r => r.strat === 'trend' && r.variante === 'base'), rBot = R.find(r => r.strat === 'trend' && r.variante.startsWith('bot:'));
+    atteso(BS.lab.valePer(rS, senza) && !BS.lab.valePer(rS, nuovo) && BS.lab.valePer(rB, nuovo) && !BS.lab.valePer(rB, senza) && BS.lab.valePer(rBot, b4) && !BS.lab.valePer(rBot, nuovo), 'valePer');
+    R.forEach(r => { r.label = 'scartata'; }); rS.label = 'confermata'; senza.strategia = nuovo.strategia = 'trend'; senza.tf = nuovo.tf = '1h';
+    atteso(BS.motore.strategiaConfermata(S, senza) && !BS.motore.strategiaConfermata(S, nuovo), 'la conferma «solo stop e obiettivo» non deve valere per un bot con il pareggio');
+    // dal vivo: contano solo le operazioni fatte con le stesse uscite
+    rS.base = 'candidata'; rS.tCand = 1; S.diario = Array.from({length: 20}, (_, i) => ({s: 'trend', tf: '1h', sym: 'SOLUSDT', pnlPct: 1 + i % 3, t: 10 + i, b: i < 10 ? senza.id : nuovo.id, uv: i < 10 ? 'soloStopObiettivo' : 'base'}));
+    BS.lab.dalVivo(S, rS); atteso(rS.nVivo === 10, 'dal vivo doveva contare 10 operazioni con le stesse uscite: ' + rS.nVivo);
+    // Lab automatico: il bot LAB nasce con le uscite della variante
+    S.impostazioni.labAuto = true; R.forEach(r => { r.base = r.label = 'scartata'; }); rS.base = rS.label = 'candidata'; rS.crypto = ['SOLUSDT']; S.diario = [];
+    const {ctx} = BS.prove.ambiente({}); ctx.S = S; BS.lab.automatico(ctx);
+    const lb = S.bots.find(b => b.lab); atteso(lb && lb.lab.variante === 'soloStopObiettivo' && !lb.uscite.pareggio.attivo && !lb.uscite.trailing.attivo && /solo stop e obiettivo/.test(lb.nome), 'bot LAB: ' + (lb && lb.nome));
+    return '6 prove · uscite diverse = risultati diversi · confronto · conferma e dal vivo per variante · bot LAB con le uscite giuste';
+  }},
+  {nome: '🧠 Lab nel motore: parte con un messaggio della pagina, salva il giudizio e manda l\'avanzamento', async fn() {
+    if (typeof require !== 'function' || !BS.creaMotoreNode) return 'solo su Node (prove del computer)';
+    const fs = require('fs'), os = require('os'), path = require('path'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aitol-'));
+    const K = BS.prove.serie(1500, 3), {ctx} = BS.prove.ambiente({candele: {SOLUSDT: K}, prezzi: {SOLUSDT: 100}}), posti = [];
+    const fonte = Object.assign(ctx.fonte, {ping: async () => true, sincOra: async () => {}, storia: async () => K}), canale = {on: () => {}, post: (ev, m) => posti.push(m)};
+    const M = BS.creaMotoreNode({canale, dir, fonte, deps: {tok: {}, jup: {}, rpc: {}}, avvia: false});
+    try {
+      await M.ricevi({tipo: 'ciao', visibile: true, stato: null, walletSalvato: ''});
+      await M.ricevi({tipo: 'lab', o: {strategie: ['trend'], simboli: ['SOLUSDT'], tfs: ['1h'], varianti: [{id: 'base'}, {id: 'senzaPareggio'}]}});
+      for (let i = 0; i < 50 && !(M.S.lab && !M.labProg); i++) await BS.u.dorme(20);
+      atteso(M.S.lab && M.S.lab.righe.length === 2 && !M.labProg, 'giudizio del Lab non salvato nel motore');
+      atteso(posti.some(m => m.tipo === 'labProg' && m.prog === null) && M.S.log.some(l => /🧪 Lab: 2 prove/.test(l[3] || l.testo || JSON.stringify(l))), 'avanzamento o riga del log mancanti');
+      const st = posti.filter(m => m.tipo === 'stato').pop(); atteso(st && st.versione && st.node, 'lo stato deve portare versione e Node');
+    } finally { M.ferma(); }
+    return 'Lab nel motore · fine → log e stato · versione e Node nello stato';
   }}
 );
 })(globalThis.BS = globalThis.BS || {});

@@ -133,7 +133,7 @@ function chiudiPosizione(ctx, bot, pos, fill, motivo, prezzoRif) {
   D.push({s: pos.via || pos.strategia, sub: pos.strategia, tf: pos.tf, sym: pos.sym, pnlPct: u.r6((fill.ricavo / pos.costo - 1) * 100), pnl: u.r6(pnl), b: bot.id, t: ctx.ora(), modo: bot.modo,
     // diagnosi: fin dove è salito / sceso (in % dall'ingresso), durata, motivo, mercato all'ingresso, slippage di uscita
     mfe: u.r6((Math.max(pos.high, fill.prezzo || 0) / pos.entry - 1) * 100), mae: u.r6((Math.min(pos.minP || pos.entry, fill.prezzo || Infinity) / pos.entry - 1) * 100), c: pos.candele, dur: ctx.ora() - pos.t, m: motivo || '', i: pos.diag || null,
-    so: prezzoRif > 0 ? u.r6((fill.prezzo / prezzoRif - 1) * 100) : null, parti: pos.parti || null});
+    so: prezzoRif > 0 ? u.r6((fill.prezzo / prezzoRif - 1) * 100) : null, parti: pos.parti || null, uv: BS.lab && BS.lab.varianteDi ? BS.lab.varianteDi(bot.uscite) : null});
   if (D.length > 3000) D.splice(0, D.length - 3000);
   ctx.log(bot, (pnl >= 0 ? '✅' : '🔴') + ' venduto ' + pos.nome + ' a ' + u.prezzo(fill.prezzo) + ' · ' + (motivo || 'uscita') + ' · ' + u.usd(pnl, true) + ' (' + u.pct((fill.ricavo / pos.costo - 1) * 100) + ')', pnl >= 0 ? 'vinta' : 'persa');
   return pnl;

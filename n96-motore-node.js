@@ -101,7 +101,7 @@ function creaMotoreNode({canale, dir, fonte: fonteData, deps: depsDati, avvia = 
     if (!forza && !M.visibile) return;
     try {
       const S = JSON.stringify(M.S, (k, v) => k === '_visti' ? undefined : typeof v === 'bigint' ? v.toString() : v);
-      manda({tipo: 'stato', S, prezzi: M.prezzi, rete: M.ctx.statoRete(), giri: M.giri, avviato: M.avviato, occupato: M.occupato, wallet: !!M.wallet}); statoT = Date.now();
+      manda({tipo: 'stato', S, prezzi: M.prezzi, rete: M.ctx.statoRete(), giri: M.giri, avviato: M.avviato, occupato: M.occupato, wallet: !!M.wallet, versione: BS.VERSIONE, node: process.version, lab: M.labProg}); statoT = Date.now();
     } catch (e) { manda({tipo: 'avviso', testo: 'stato non inviato: ' + e.message}); }
   }
   M.salva = () => { try { M.ctx.salva(); } catch (e) { /* niente */ } };
@@ -170,6 +170,7 @@ function creaMotoreNode({canale, dir, fonte: fonteData, deps: depsDati, avvia = 
         case 'patch': { const n = BS.specchio.applica(M.S, msg.ops); if (n) { BS.specchio.riallinea(M.S); M.collegaReale(); M.salva(); } ritmo(); mandaStato(); break; }
         case 'log': { const b = msg.bot != null ? M.S.bots.find(x => x.id === msg.bot) : null; M.ctx.log(b || null, msg.testo, msg.tipoLog || 'info'); M.salva(); break; }
         case 'giro': M.giroOra(); break;
+        case 'lab': labNelMotore(msg.o || {}); break;   // 🧪 il Lab gira qui: continua anche a schermo spento
         case 'visibile': M.visibile = !!msg.v; if (M.visibile) mandaStato(true); break;
         case 'wallet': {   // segreto (64 byte, base64) dalla pagina dopo lo sblocco; oppure blocca
           if (msg.blocca) { M.wallet = null; M.collegaReale(); M.ctx.log(null, '🔐 motore: wallet bloccato', 'info'); mandaStato(true); break; }
@@ -189,6 +190,21 @@ function creaMotoreNode({canale, dir, fonte: fonteData, deps: depsDati, avvia = 
   if (canale) canale.on('pagina', (...a) => M.ricevi(a[0]));
   M.avvia = () => { ritmo(); tBlocchi = setInterval(controllaBloccato, 30e3); manda({tipo: 'pronto', versione: BS.VERSIONE, node: process.version}); };
   M.ferma = () => { clearInterval(timer); clearInterval(tBlocchi); timer = null; };
+  // 🧪 LAB NEL MOTORE: stesso BS.lab.esegui della pagina, con la rete di Node; l'avanzamento va alla pagina (al massimo 1 volta al secondo)
+  M.labProg = null;
+  async function labNelMotore(o) {
+    if (M.labProg) { manda({tipo: 'labProg', prog: M.labProg}); return; }
+    M.labProg = {k: 0, m: 0, t: 'preparo il Lab…', t0: Date.now()}; let ultimo = 0;
+    const prog = p => { M.labProg = Object.assign({t0: M.labProg.t0}, p); if (Date.now() - ultimo > 1000) { ultimo = Date.now(); manda({tipo: 'labProg', prog: M.labProg}); } };
+    try {
+      await BS.lab.esegui({S: M.S, fonte, strategie: o.strategie || BS.strategie.attive(), simboli: o.simboli || [], tfs: o.tfs || ['1h'], ordine: o.ordine || null, varianti: o.varianti, ora: M.ctx.ora,
+        onProg: (k, mm, c) => prog({k, m: mm, t: c.riprova ? '📡 riprovo ' + c.n + ' storie non scaricate (tentativo ' + (c.giro + 1) + ' di 3)…' : c.scarico ? 'scarico la storia di ' + BS.u.nome(c.sym) + ' · ' + c.tf : (BS.strategie.ELENCO[c.st] || {}).nome + ' · ' + c.tf + (c.v ? ' · ' + c.v : '') + ' · ' + BS.u.nome(c.sym)})});
+      M.ctx.log(null, BS.lab.riassunto(M.S.lab), 'info');
+      BS.lab.automatico(M.ctx);
+    } catch (e) { M.ctx.log(null, '🧪 Lab interrotto: ' + e.message, 'avviso'); }
+    M.labProg = null; M.salva(); manda({tipo: 'labProg', prog: null}); mandaStato(true);
+  }
+  M.labNelMotore = labNelMotore;
   M.mandaStato = mandaStato;
   if (avvia) M.avvia();
   return M;

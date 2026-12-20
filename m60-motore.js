@@ -48,7 +48,7 @@ function oltreTetto(S, bot, sym, imp) {
 }
 // REALE: aperto solo se almeno una strategia è CONFERMATA dal Lab, oppure con lo sblocco manuale (doppia conferma, in Avanzate)
 const realeAperto = S => !!(S.impostazioni.reale && S.impostazioni.reale.sbloccoManuale) || !!(S.lab && S.lab.righe && S.lab.righe.some(r => r.label === 'confermata'));
-const strategiaConfermata = (S, bot) => { const T = bot.strategia === 'opportunista' ? (bot.opp && bot.opp.tfs) || [] : [bot.tf]; return !!(S.lab && S.lab.righe && S.lab.righe.some(r => r.strat === bot.strategia && T.includes(r.tf) && r.label === 'confermata')); };
+const strategiaConfermata = (S, bot) => { const T = bot.strategia === 'opportunista' ? (bot.opp && bot.opp.tfs) || [] : [bot.tf]; return !!(S.lab && S.lab.righe && S.lab.righe.some(r => r.strat === bot.strategia && T.includes(r.tf) && r.label === 'confermata' && BS.lab.valePer(r, bot))); };   // 🚪 la conferma vale per le uscite provate
 const UI_durata = ms => ms >= 864e5 ? Math.round(ms / 864e5 * 10) / 10 + ' giorni' : ms >= 3600e3 ? Math.round(ms / 3600e3 * 10) / 10 + ' ore' : Math.round(ms / 60e3) + ' min';
 const ultimaChiusaAttesa = (tf, now) => Math.floor(now / BS.TF[tf]) * BS.TF[tf] - BS.TF[tf];
 

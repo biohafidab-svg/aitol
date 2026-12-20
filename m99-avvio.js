@@ -249,6 +249,8 @@ function avviaMotore() {
     Object.keys(A.S).forEach(k => { if (!(k in N)) delete A.S[k]; }); Object.assign(A.S, N);
     BS.stato.completa(A.S); BS.specchio.riallinea(A.S); base = JSON.parse(m.S);
     Object.assign(A.prezzi, m.prezzi || {}); M.rete = m.rete || {}; M.giri = m.giri || 0; M.avviato = m.avviato; M.wallet = !!m.wallet; M.ultimo = Date.now();
+    if (m.versione) M.versione = m.versione; if (m.node) M.node = m.node;   // anche se la pagina si apre dopo l'avvio del motore
+    if (UI.V.lab) UI.V.lab.prog = m.lab || null;
     // copia nella pagina: subito se cambia il numero di bot (crea, elimina, azzera), altrimenti al massimo ogni 60 s
     const nb = (N.bots || []).length;
     if (nb !== bLoc || Date.now() - salvaLocT > 60e3) { salvaLocT = Date.now(); bLoc = nb; try { localStorage.setItem(BS.stato.CHIAVE, m.S); } catch (e) { /* niente */ } }
@@ -282,6 +284,7 @@ function avviaMotore() {
     if (m.tipo === 'pronto') { M.node = m.node; M.versione = m.versione; ciao(); }
     else if (m.tipo === 'stato') { attiva(); try { applicaStato(m); } catch (e) { A.ctx.log(null, '⚠️ stato dal motore illeggibile: ' + e.message, 'avviso'); } }
     else if (m.tipo === 'avviso') BS.stato.log(A.S, Date.now(), null, '🧠 ' + m.testo, 'avviso');
+    else if (m.tipo === 'labProg') { UI.V.lab.prog = m.prog || null; if (UI.V.pag === 'strategie' || !m.prog) UI.render(); }
   });
   // finché il motore non risponde: «ciao» ogni 3 s; dopo 30 s si lavora dalla pagina
   ciaoT = setInterval(() => { if (M.attivo) { clearInterval(ciaoT); return; } ciao(); }, 3000); ciao();
