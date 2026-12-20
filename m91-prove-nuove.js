@@ -1006,9 +1006,42 @@ P.push(
     S.lab.errori = {'ZZZUSDT|1d': 'nessuna risposta'};
     const L = JSON.parse(BS.diagnosi.crea(S, {ora: 1e12})).lab;
     atteso(L.righe.length === n && L.prove === n, 'la diagnosi deve avere tutte le ' + n + ' prove: ' + L.righe.length);
-    atteso(L.righe.every((r, i) => i === 0 || (L.righe[i - 1].tV ?? -99) >= (r.tV ?? -99)), 'prove non ordinate dalla migliore');
+    const vere = L.righe.filter(r => r.g !== 'pochi dati'), pd = L.righe.findIndex(r => r.g === 'pochi dati');
+    atteso(vere.every((r, i) => i === 0 || (vere[i - 1].tV ?? -99) >= (r.tV ?? -99)), 'prove non ordinate dalla migliore');
+    atteso(pd === -1 || L.righe.slice(pd).every(r => r.g === 'pochi dati'), 'le prove con pochi dati devono stare in fondo');
     atteso(L.righe[0].u && L.righe[0].g && 'mV' in L.righe[0] && L.errori['ZZZUSDT|1d'] === 'nessuna risposta' && Array.isArray(L.confrontoUscite), 'campi mancanti');
     return n + ' prove tutte presenti · ordinate · errori · confronto';
+  }},
+  {nome: '🧠 Strategia di Claude: compra la pausa di una crypto più forte di BTC, solo alla ripartenza; niente dati dal futuro', async fn() {
+    const D = 86400e3, c = [], b = []; let p = 100;
+    for (let i = 0; i < 200; i++) { const o = p; p *= 1.006; c.push({t: i * D, o, h: Math.max(o, p) * 1.01, l: Math.min(o, p) * 0.99, c: p, v: 1000}); b.push({t: i * D, c: 50000}); }
+    for (let i = 200; i < 205; i++) { const o = p; p *= 0.985; c.push({t: i * D, o, h: o * 1.003, l: p * 0.995, c: p, v: 900}); b.push({t: i * D, c: 50000}); }
+    const o = p; p = c[204].h * 1.01; c.push({t: 205 * D, o, h: p * 1.004, l: o * 0.998, c: p, v: 1500}); b.push({t: 205 * D, c: 50000});
+    const P = BS.strategie.parametri('claude'), rif = BS.strategie.mappaRif(b), A0 = BS.ind.analyze(c);
+    const sig = BS.strategie.segnale('claude', BS.strategie.vista(A0, c, 205, rif), P);
+    atteso(sig && sig.livelli.stop < c[205].c && sig.livelli.obiettivo > c[205].c && /più forte di BTC/.test(sig.motivo), 'doveva comprare alla ripartenza: ' + JSON.stringify(sig));
+    const r = (sig.livelli.obiettivo - c[205].c) / (c[205].c - sig.livelli.stop); atteso(Math.abs(r - 2.5) < 0.01, 'obiettivo a 2,5 volte il rischio: ' + r);
+    atteso(!BS.strategie.segnale('claude', BS.strategie.vista(A0, c, 204, rif), P), 'durante la pausa (senza ripartenza) non deve comprare');
+    atteso(!BS.strategie.segnale('claude', BS.strategie.vista(A0, c, 205, null), P), 'senza i dati di BTC non deve comprare');
+    const bForte = b.map((x, i) => ({t: x.t, c: 50000 * Math.pow(1.01, i)}));
+    atteso(!BS.strategie.segnale('claude', BS.strategie.vista(A0, c, 205, BS.strategie.mappaRif(bForte)), P), 'se BTC è salito di più non deve comprare');
+    // niente dati dal futuro: stesso segnale calcolando solo con le candele fino a quel giorno
+    const cut = c.slice(0, 206), s2 = BS.strategie.segnale('claude', BS.strategie.vista(BS.ind.analyze(cut), cut, 205, rif), P);
+    atteso(s2 && s2.livelli.stop === sig.livelli.stop, 'segnale diverso con le sole candele passate');
+    atteso(BS.strategie.esci('claude', Object.assign(BS.strategie.vista(A0, c, 205, rif), {close: 1}), P) === 'sotto la media 50', 'uscita sotto la media 50');
+    // nel Lab: scarica anche BTC 1d e passa la forza relativa; nel pacchetto: c'è
+    const {S} = BS.prove.ambiente({}), chiesti = [], fonte = {storia: async (sym, tf) => { chiesti.push(sym + '|' + tf); return sym === 'BTCUSDT' ? b.map(x => ({t: x.t, o: x.c, h: x.c, l: x.c, c: x.c, v: 1})) : c; }};
+    BS.lab.svuotaStoria(); let q = c[205].c;
+    for (let i = 206; i < 230; i++) { const o2 = q; q *= 1.01; c.push({t: i * D, o: o2, h: q * 1.005, l: o2 * 0.997, c: q, v: 1000}); b.push({t: i * D, c: 50000}); }
+    for (let i = 230; i < 236; i++) { const o2 = q; q *= 0.9; c.push({t: i * D, o: o2, h: o2 * 1.001, l: q * 0.99, c: q, v: 3000}); b.push({t: i * D, c: 50000}); }   // poi crolla: la posizione si chiude
+    await BS.lab.esegui({S, fonte, strategie: ['claude'], simboli: ['SOLUSDT'], tfs: ['1h'], varianti: [{id: 'base'}], ora: () => 1e12, pause: [0, 0]});
+    atteso(chiesti.includes('BTCUSDT|1d') && S.lab.righe[0].tf === '1d' && S.lab.righe[0].nS + S.lab.righe[0].nV >= 1, 'Lab: ' + JSON.stringify(chiesti) + ' ' + JSON.stringify(S.lab.righe[0]));
+    atteso(BS.pacchetto.strategie().includes('claude') && BS.pacchetto.tfDi('claude', 'auto') === '1d', 'deve poter entrare nel pacchetto, su 1d');
+    // 🤖 bot dalla riga del Lab: simulazione, stesse uscite e stesse crypto del Lab
+    S.lab.righe[0].variante = 'soloStopObiettivo'; S.lab.righe[0].uscite = BS.lab.usciteDi('soloStopObiettivo'); S.lab.righe[0].label = 'debole';
+    const nb = BS.lab.botDaRiga(S, S.lab.righe[0], 5);
+    atteso(nb.modo === 'sim' && nb.acceso && nb.strategia === 'claude' && nb.tf === '1d' && !nb.uscite.pareggio.attivo && nb.universo.lista.map(x => x.sym).join() === 'SOLUSDT' && !nb.lab, 'bot dalla riga: ' + JSON.stringify([nb.modo, nb.tf, nb.universo.lista]));
+    return 'compra alla ripartenza · rischio/obiettivo 2,5 · filtro BTC · niente futuro · Lab · pacchetto · bot dalla riga';
   }}
 );
 })(globalThis.BS = globalThis.BS || {});

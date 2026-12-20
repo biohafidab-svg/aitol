@@ -172,6 +172,35 @@ const STRATEGIE = {
     },
     esci(A, K) { const i = A.i, M = Math.round(K.uscita); let mn = Infinity; for (let k = i - M; k < i; k++) mn = Math.min(mn, A.lo[k]); return A.close < mn ? 'sotto il minimo di ' + M + ' candele' : null; }
   },
+  claude: {
+    id: 'claude', nome: '🧠 Strategia di Claude', ordineConsigliato: 'mercato', tfs: ['1d'],
+    descr: 'compra la pausa di chi è già forte: crypto più forte di BTC e in tendenza, che storna verso la media 20 e riparte',
+    aiuto: 'Su candele di 1 giorno. 1) La crypto deve essere salita più di BTC negli ultimi N giorni (forza relativa). 2) Deve essere in tendenza: chiusura sopra la media 50, e la media 50 sale. 3) Negli ultimi giorni deve aver fatto una pausa: il prezzo è sceso fino vicino alla media 20 e l\'RSI è sceso sotto 50. 4) Compra solo quando una candela chiude sopra il massimo del giorno prima (la ripartenza), per evitare i trade che non salgono mai. Stop sotto il minimo della pausa, obiettivo a 2,5 volte il rischio, esce prima se chiude sotto la media 50. Opera poco: con BTC in ribasso compra solo le crypto che resistono. Regole decise prima del Lab e non ritoccate dopo: va giudicata così com\'è.',
+    parametri: {
+      forza: par(30, 10, 90, 1, 'giorni del confronto con BTC', 'Su quanti giorni confronta la salita della crypto con quella di BTC.'),
+      pausa: par(5, 2, 15, 1, 'giorni della pausa', 'In quanti giorni prima della ripartenza cerca lo storno.'),
+      rsiMax: par(50, 30, 60, 1, 'RSI della pausa sotto', 'Durante la pausa l\'RSI deve essere sceso almeno fino a qui.'),
+      vicino: par(0.5, 0, 2, 0.1, 'vicino alla media 20 (ATR)', 'Il minimo della pausa deve arrivare almeno a questa distanza dalla media 20.'),
+      stopPad: par(0.5, 0.1, 2, 0.1, 'stop sotto la pausa (ATR)', 'Quanto sotto il minimo della pausa mette lo stop.'),
+      rr: par(2.5, 1, 5, 0.1, 'obiettivo (volte il rischio)', 'Obiettivo = ingresso + questo numero × distanza dello stop.'),
+      minStopPct: par(1.2, 0.4, 5, 0.1, 'stop minimo %', 'Se lo stop è più vicino di così (circa 3 volte i costi di andata e ritorno) salta l\'operazione.')
+    },
+    segnale(A, K) {
+      const i = A.i, G = Math.round(K.forza), P = Math.round(K.pausa); if (i < Math.max(60, G + 1, P + 2)) return null;
+      const px = A.close, atr = A.atr, c = A._c, R = A.rif; if (!(atr > 0) || !c || !R) return null;
+      if (!(px > A.e50[i] && A.e50[i] > A.e50[i - 5])) return null;                       // tendenza
+      const b1 = R.get(c[i].t), b0 = R.get(c[i - G].t); if (!(b1 > 0 && b0 > 0)) return null;
+      const rel = (px / A.cl[i - G]) / (b1 / b0) - 1; if (!(rel > 0)) return null;          // più forte di BTC
+      let tocca = false, rsiMin = 100, mn = A.lo[i];
+      for (let k = i - P; k < i; k++) { if (A.lo[k] <= A.e20[k] + K.vicino * A.a[k]) tocca = true; rsiMin = Math.min(rsiMin, A.r[k]); mn = Math.min(mn, A.lo[k]); }
+      if (!tocca || rsiMin > K.rsiMax) return null;                                         // pausa
+      if (!(px > A.hi[i - 1]) || A.cl[i - 1] > A.hi[i - 2]) return null;                     // ripartenza (solo la prima chiusura sopra)
+      const stop = mn - K.stopPad * atr; if (!(stop > 0 && stop < px) || (px - stop) / px * 100 < K.minStopPct) return null;
+      return {score: rel * 100 + (K.rsiMax - rsiMin) / 10, livelli: {tipo: 'prezzo', stop, obiettivo: px + K.rr * (px - stop)}, limiti: {stopMaxAtr: 6, obMaxAtr: 20},
+        motivo: 'Claude: ' + (rel * 100).toFixed(0) + '% più forte di BTC in ' + G + ' giorni · pausa verso la media 20 (RSI ' + rsiMin.toFixed(0) + ') · ripartenza sopra il massimo di ieri'};
+    },
+    esci(A) { return A.close < A.e50[A.i] ? 'sotto la media 50' : null; }
+  },
   rotazione: {
     id: 'rotazione', nome: '🔄 Rotazione momentum', ordineConsigliato: 'mercato', tfs: ['1d'], classifica: true,
     descr: 'ogni settimana tiene le crypto salite di più nelle ultime 4 settimane (sopra la media 50), le altre le cambia',
@@ -304,11 +333,13 @@ function segnale(id, A, P) { try { return STRATEGIE[id].segnale(A, P); } catch (
 function esci(id, A, P) { const s = STRATEGIE[id]; if (!s || !s.esci) return null; try { return s.esci(A, P); } catch (e) { return null; } }
 
 // vista dell'analisi alla candela i (stessi array, nessun dato oltre i: verificato dalla prova "niente dati dal futuro")
-function vista(A0, c, i) {
-  const A = Object.assign({}, A0); let s = 0;
+// rif = chiusure di BTC su 1d per tempo (Map t → chiusura), per la forza relativa della 🧠 Strategia di Claude
+function vista(A0, c, i, rif) {
+  const A = Object.assign({}, A0); let s = 0; A._c = c; A.rif = rif || null;
   for (let k = i - 20; k < i; k++) s += A0.vo[k];
   A.i = i; A.n = i + 1; A.close = A0.cl[i]; A.atr = A0.a[i]; A.t = c[i].t; A.volRatio = s / 20 > 0 ? A0.vo[i] / (s / 20) : 0; A._0 = A0;
   return A;
 }
-BS.strategie = {ELENCO: STRATEGIE, INCLUSE, parametri, segnale, esci, vista, registra, rimuovi, attive, impostaSpente, mod: {}};
+const mappaRif = c => new Map((c || []).map(k => [k.t, k.c]));
+BS.strategie = {ELENCO: STRATEGIE, INCLUSE, mappaRif, parametri, segnale, esci, vista, registra, rimuovi, attive, impostaSpente, mod: {}};
 })(globalThis.BS = globalThis.BS || {});

@@ -66,7 +66,8 @@ UI.labSezione = function () {
         UI.seg('v:lab.filtro', V.filtro, [['buone', 'solo promettenti'], ['tutte', 'tutte']]) +
         (R.length ? R.slice(0, 40).map(r => '<div class="bs-tr bs-labr"><span><b>' + h((BS.strategie.ELENCO[r.strat] || {nome: r.strat}).nome) + '</b> · ' + r.tf + (r.variante && r.variante !== 'base' ? ' · 🚪 ' + h(r.varNome || r.variante) : '') + ' · ' + (r.sym === '*' ? (r.nSym || 0) + ' crypto' + (r.crypto && r.crypto.length ? ' (meglio: ' + h(r.crypto.map(u.nome).join(', ')) + ')' : '') : h(u.nome(r.sym))) + '</span><span class="bs-lab ' + ({confermata: 'conf', candidata: 'cand', debole: 'dub', scartata: 'scar'}[r.label] || 'non') + '">' + h(r.label.toUpperCase()) + '</span>' +
           '<span class="mut">' + (r.nV ? 'verifica ' + r.nV + ' op · ' + u.pct(r.mV) + ' · t ' + (r.tV || 0).toFixed(2) : h(r.nota || 'poche operazioni')) + (r.base === 'candidata' ? ' · dal vivo ' + (r.nVivo || 0) + '/' + BS.LAB_SOGLIE.minVivo : '') + '</span>' +
-          '<span class="mut">' + (r.pFortuna != null ? 'fortuna ' + (r.pFortuna < 0.001 ? '<0,1%' : Math.round(r.pFortuna * 100) + '%') : '') + '</span></div>').join('') : '<div class="mut" style="padding:6px">nessuna combinazione promettente</div>');
+          '<span class="mut">' + (r.pFortuna != null ? 'fortuna ' + (r.pFortuna < 0.001 ? '<0,1%' : Math.round(r.pFortuna * 100) + '%') : '') + '</span>' +
+          (r.nV && ['candidata', 'confermata', 'debole'].includes(r.label) ? '<button class="bs-q" style="flex:none;margin-top:4px" data-az="labProva" data-k="' + h(r.strat + '|' + r.tf + '|' + (r.variante || 'base')) + '">🤖 prova dal vivo in simulazione</button>' : '') + '</div>').join('') : '<div class="mut" style="padding:6px">nessuna combinazione promettente</div>');
     }
     return x;
   };
@@ -106,6 +107,14 @@ Object.assign(UI.azioni, {
   },
   labAutoSw: () => { const I = BS.app.S.impostazioni; I.labAuto = !I.labAuto; BS.app.ctx.log(null, '🧪 Lab automatico ' + (I.labAuto ? 'acceso' : 'spento'), 'info'); BS.app.salva(); UI.render(); },
   labTf: el => { const L = UI.V.lab.tfs, t = el.dataset.v; UI.V.lab.tfs = L.includes(t) ? (L.length > 1 ? L.filter(x => x !== t) : L) : L.concat([t]); UI.render(); },
+  labProva: async el => {
+    const A = BS.app, [st, tf, v] = el.dataset.k.split('|'), r = (A.S.lab.righe || []).find(x => x.strat === st && x.tf === tf && (x.variante || 'base') === v); if (!r) return;
+    const gia = A.S.bots.find(b => b.provaDa && b.provaDa.strat === st && b.provaDa.tf === tf && b.provaDa.variante === v);
+    if (gia) { UI.avvisa('C\'è già «' + gia.nome + '»'); return; }
+    if (!await UI.chiedi({titolo: 'Provare dal vivo?', testo: 'Crea un bot in SIMULAZIONE (soldi finti), acceso, con ' + (BS.strategie.ELENCO[st] || {}).nome + ' su ' + tf + ', «' + (r.varNome || 'uscite di base') + '» e le stesse crypto del Lab. Il giudizio di adesso è «' + r.label + '»: il reale resta chiuso finché il Lab non la conferma.', ok: 'CREA'})) return;
+    try { const b = BS.lab.botDaRiga(A.S, r, A.ctx.ora()); A.ctx.log(b, '🤖 creato «' + b.nome + '» in simulazione dalla riga del Lab (giudizio: ' + r.label + ')', 'info'); A.salva(); UI.avvisa('Creato «' + b.nome + '»', true); UI.render(); A.giroOra(); }
+    catch (e) { UI.avvisa('Non creato: ' + e.message); }
+  },
   labVar: el => { const L = UI.V.lab.var, v = el.dataset.v; UI.V.lab.var = L.includes(v) ? (L.length > 1 ? L.filter(x => x !== v) : L) : L.concat([v]); UI.render(); },
   labAvvia: async () => {
     const A = BS.app, V = UI.V.lab, simb = simboliLab().map(x => x.sym), strat = BS.strategie.attive(), varianti = variantiScelte(), m = strat.length * V.tfs.length * varianti.length * simb.length;

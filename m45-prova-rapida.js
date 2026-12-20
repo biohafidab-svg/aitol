@@ -19,7 +19,7 @@ function provaRapida(c, o) {
   let libero = 0;
   for (let i = 60; i < n - 1; i++) {
     if (i < libero) continue;
-    const A = S.vista(A0, c, i); if (!(A.atr > 0)) continue;
+    const A = S.vista(A0, c, i, o.rif); if (!(A.atr > 0)) continue;
     const sig = S.segnale(o.strategia, A, o.param); if (!sig) continue;
     let j0 = -1, base, soloBasso = false;
     const tipoO = o.strategia === 'opportunista' && sig.strategia ? (S.ELENCO[sig.strategia] || {}).ordineConsigliato || O.tipo : O.tipo;   // 🧭 ordine consigliato da ogni strategia

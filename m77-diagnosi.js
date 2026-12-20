@@ -142,7 +142,7 @@ function crea(S, extra) {
     // nS/mS operazioni e media % nello studio, nV/mV/tV nella verifica, nVivo/mVivo dal vivo, x crypto usate, nota
     lab: S.lab ? {t: S.lab.t, prove: (S.lab.righe || []).length, m: S.lab.m || null, varianti: S.lab.varianti || null, migliore: S.lab.migliore || null, soglie: S.lab.soglie || null,
       senzaStoria: S.lab.senzaStoria || null, falliti: S.lab.falliti || null, errori: S.lab.errori || null, opMedie: S.lab.opMedie || null,
-      righe: (S.lab.righe || []).slice().sort((a, b) => (b.tV ?? -99) - (a.tV ?? -99)).map(r => {
+      righe: (S.lab.righe || []).slice().sort((a, b) => (a.label === 'pochi dati') - (b.label === 'pochi dati') || (b.tV ?? -99) - (a.tV ?? -99)).map(r => {   // le prove con pochi dati in fondo (t non significativo)
         const o = {s: r.strat, tf: r.tf, u: r.varNome || r.variante || 'uscite di base', g: r.label, nS: r.nS, mS: r2(r.mS), nV: r.nV, mV: r2(r.mV), tV: r2(r.tV), x: r.nSym};
         if (r.nVivo) { o.nVivo = r.nVivo; o.mVivo = r2(r.mVivo); } if (r.nota) o.nota = r.nota; return o; }),
       confrontoUscite: BS.lab.confrontoUscite ? BS.lab.confrontoUscite(S.lab).map(g => ({s: g.strat, tf: g.tf, uscite: g.v.slice().sort((a, b) => (b.mV || -99) - (a.mV || -99)).map(x => x.nome + ' ' + (x.nV ? (x.mV > 0 ? '+' : '') + r2(x.mV) + '% su ' + x.nV + ' (t ' + r2(x.tV) + ', ' + x.label + ')' : '—'))})) : null} : null,

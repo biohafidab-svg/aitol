@@ -115,6 +115,8 @@ async function esegui({S, fonte, strategie, simboli, tfs, ordine, ora, onProg, v
   const b0 = BS.config.nuovoBot(), costi = S.impostazioni.costi;
   // 1) SCARICAMENTO: ogni coppia crypto × timeframe una volta sola; quelle fallite si riprovano dopo 15 s e dopo 65 s (oltre la pausa di 1 minuto di GeckoTerminal) (la rete del telefono va e viene)
   const coppie = []; new Set(gruppi.map(g => g.tf)).forEach(tf => simboli.forEach(sym => { if (!(String(sym).startsWith('sol:') && !BS.dex.GT_TF[tf])) coppie.push([sym, tf]); }));
+  const conClaude = gruppi.some(g => g.st === 'claude');
+  if (conClaude && !coppie.some(([sy, tf]) => sy === 'BTCUSDT' && tf === '1d')) coppie.push(['BTCUSDT', '1d']);   // 🧠 forza relativa contro BTC
   const errori = {}; let da = coppie.filter(([sym, tf]) => !STORIA.has(sym + '|' + tf) || Date.now() - STORIA.get(sym + '|' + tf).t > 30 * 60e3);
   const totS = da.length;
   for (let giro = 0; giro < 3 && da.length; giro++) {
@@ -127,6 +129,7 @@ async function esegui({S, fonte, strategie, simboli, tfs, ordine, ora, onProg, v
     }
     da = ancora;
   }
+  const rif = conClaude ? BS.strategie.mappaRif((STORIA.get('BTCUSDT|1d') || {}).K) : null;
   // 2) CALCOLO: ogni strategia × timeframe × uscite, con le operazioni di tutte le crypto insieme
   const tot = gruppi.length * simboli.length; let k = 0;
   for (const g of gruppi) {
@@ -139,7 +142,7 @@ async function esegui({S, fonte, strategie, simboli, tfs, ordine, ora, onProg, v
       if (!K && errori[sym + '|' + g.tf]) { (g.falliti = g.falliti || []).push(sym); continue; }
       if (!K || K.length < 200) { (g.senza = g.senza || []).push(sym); continue; }
       const ord = Object.assign({}, b0.ordine, {tipo: ordine || BS.strategie.ELENCO[g.st].ordineConsigliato});
-      const r = BS.prova.provaRapida(K, {strategia: g.st, param: BS.strategie.parametri(g.st, S.impostazioni.paramStrategie[g.st]), ordine: ord, uscite: g.us.uscite, costi});
+      const r = BS.prova.provaRapida(K, {strategia: g.st, param: BS.strategie.parametri(g.st, S.impostazioni.paramStrategie[g.st]), ordine: ord, uscite: g.us.uscite, costi, rif: g.st === 'claude' ? rif : null});
       const cut = K[Math.floor(K.length * K0.studioPct / 100)].t, st = r.trade.filter(t => t.tIn < cut).map(t => t.pnlPct), ve = r.trade.filter(t => t.tIn >= cut).map(t => t.pnlPct);
       g.studio.push(...st); g.verifica.push(...ve); g.nSym++; g.ordine = ord.tipo;
       if (ve.length) g.perSym.push({sym, n: ve.length, m: stat(ve).mean});
@@ -163,7 +166,7 @@ async function esegui({S, fonte, strategie, simboli, tfs, ordine, ora, onProg, v
   });
   const best = righe.filter(r => r.nV >= K0.minVerifica && r.nS >= K0.minStudio).sort((a, b) => b.tV - a.tV)[0];
   const falliti = Array.from(new Set(gruppi.flatMap(g => g.falliti || []))), senza = Array.from(new Set(gruppi.flatMap(g => g.senza || []))), candMedie = Math.round(gruppi.reduce((a, g) => a + g.s.n + g.v.n, 0) / Math.max(1, gruppi.length));
-  S.lab = {t: ora(), m, righe, soglie: Object.assign({}, K0), simboli: simboli.length, senzaStoria: senza, falliti, errori, varianti: V.map(v => v.id), opMedie: candMedie,
+  S.lab = {t: ora(), m, righe, soglie: Object.assign({}, K0), simboli: simboli.length, lista: simboli.slice(), senzaStoria: senza, falliti, errori, varianti: V.map(v => v.id), opMedie: candMedie,
     migliore: best ? {strat: best.strat, tf: best.tf, variante: best.variante, varNome: best.varNome, t: best.tV, serve: invPhi(1 - K0.alfa / m)} : null};
   return S.lab;
 }
@@ -207,5 +210,22 @@ function automatico(ctx) {
     ctx.log(nb, '🧪 Lab automatico: ' + BS.strategie.ELENCO[r.strat].nome + ' su ' + r.tf + ' è CANDIDATA → creato e acceso «' + nb.nome + '» in SIMULAZIONE per la prova dal vivo (servono ' + BS.LAB_SOGLIE.minVivo + ' operazioni)', 'avviso');
   });
 }
-BS.lab = {Phi, invPhi, stat, giudica, holm, dalVivo, aggiornaDalVivo, confermata, migliore, esegui, automatico, LAB_MAX, VARIANTI, usciteDi, varianteDi, impronta, valePer, riassunto, confrontoUscite};
+// 🤖 «prova dal vivo in simulazione» da una riga del Lab: bot normale in SIMULAZIONE con strategia, timeframe e uscite della riga.
+// Non è un bot LAB (il Lab automatico non lo spegne); le sue operazioni contano per la prova dal vivo solo se la riga diventa candidata.
+function botDaRiga(S, r, ora) {
+  const E = BS.strategie.ELENCO[r.strat]; if (!E) throw new Error('strategia non disponibile');
+  const nb = BS.config.nuovoBot({strategia: r.strat, tf: r.tf, ordine: r.ordine, acceso: true, universo: 'mia', ora});
+  nb.id = S.seq++; nb.modo = 'sim'; nb.accesoDa = ora; nb.creato = ora;
+  nb.nome = '🤖 ' + E.nome.replace(/^🧭 /, '') + ' · ' + r.tf + (r.variante && r.variante !== 'base' ? ' · ' + (r.varNome || r.variante) : '');
+  if (r.uscite) nb.uscite = u.copia(r.uscite);
+  const tutte = Object.values(BS.UNIVERSI).flatMap(x => x.lista).concat(S.bots.flatMap(b => b.universo.lista));
+  // stesse crypto su cui il Lab ha giudicato la strategia (non solo le 3 migliori: sarebbe scegliere col senno di poi)
+  // (Lab fatti prima della 2.3.43 non hanno la lista: uso Ecosistema Solana + Top 100, come il Lab di base)
+  const lista = S.lab && S.lab.lista && S.lab.lista.length ? S.lab.lista : ['eco', 'grandi'].flatMap(k => ((BS.UNIVERSI[k] || {}).lista || []).map(x => x.sym));
+  nb.universo.lista = lista.map(sy => tutte.find(x => x.sym === sy) || {sym: sy, nome: u.nome(sy), mint: null, dec: null}).filter((x, i, a) => a.findIndex(y => y.sym === x.sym) === i);
+  nb.provaDa = {strat: r.strat, tf: r.tf, variante: r.variante || 'base', giudizio: r.label, t: ora};
+  const e = BS.config.controllaBot(nb); if (e.length) throw new Error(e[0]);
+  S.bots.push(nb); return nb;
+}
+BS.lab = {svuotaStoria: () => STORIA.clear(), botDaRiga, Phi, invPhi, stat, giudica, holm, dalVivo, aggiornaDalVivo, confermata, migliore, esegui, automatico, LAB_MAX, VARIANTI, usciteDi, varianteDi, impronta, valePer, riassunto, confrontoUscite};
 })(globalThis.BS = globalThis.BS || {});

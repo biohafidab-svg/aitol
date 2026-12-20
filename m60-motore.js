@@ -289,7 +289,7 @@ async function giroBot(ctx, bot, prezzi, pausa, assente, fase, G) {
   const Pc = cam ? BS.strategie.parametri('crollo', S.impostazioni.paramStrategie.crollo) : null;
   const classifica = !!(BS.strategie.ELENCO[bot.strategia] || {}).classifica;   // 🔄 rotazione: serve la classifica intera, niente giro a pezzi
   if (!dopo) return;
-  const L = bot.universo.lista, n0 = L.length, c0 = (bot._cur || 0) % Math.max(1, n0); let finito = true;
+  const L = bot.universo.lista, n0 = L.length, c0 = (bot._cur || 0) % Math.max(1, n0); let finito = true, rifBtc = null;
   for (let i = 0; i < n0; i++) {
     const it = L[(c0 + i) % n0], sym = it.sym;
     vivo();
@@ -312,7 +312,8 @@ async function giroBot(ctx, bot, prezzi, pausa, assente, fase, G) {
       if (last.t < ultimaChiusaAttesa(tf, now)) continue;   // dati non aggiornati: niente segnali
       if ((bot.ultimaCandela[kc] || 0) >= last.t) continue; bot.ultimaCandela[kc] = last.t;
       const A0 = BS.ind.analyze(c); if (!A0) continue;
-      const A = BS.strategie.vista(A0, c, c.length - 1); let sig = BS.strategie.segnale(sid, A, sid === bot.strategia ? P : Pc); if (!sig) continue;
+      if (sid === 'claude' && !rifBtc) rifBtc = BS.strategie.mappaRif(await candele('BTCUSDT', '1d', 120));   // 🧠 forza relativa contro BTC
+      const A = BS.strategie.vista(A0, c, c.length - 1, sid === 'claude' ? rifBtc : null); let sig = BS.strategie.segnale(sid, A, sid === bot.strategia ? P : Pc); if (!sig) continue;
       if (sid !== bot.strategia) sig = Object.assign({}, sig, {strategia: sid, motivo: '🦎🩸 ' + sig.motivo});
       if (!meglio || sig.score > meglio.sig.score) meglio = {it, A, sig, tf, p: prezzi[sym] > 0 ? prezzi[sym] : null};
     }
