@@ -998,6 +998,17 @@ P.push(
       const st = posti.filter(m => m.tipo === 'stato').pop(); atteso(st && st.versione && st.node, 'lo stato deve portare versione e Node');
     } finally { M.ferma(); }
     return 'Lab nel motore · fine → log e stato · versione e Node nello stato';
+  }},
+  {nome: '📋 Diagnosi del Lab: tutte le prove, dalla migliore, con uscite, errori e confronto', async fn() {
+    const {S} = BS.prove.ambiente({}), K = BS.prove.serie(1500, 5), fonte = {storia: async () => K};
+    await BS.lab.esegui({S, fonte, strategie: BS.strategie.attive().slice(0, 12), simboli: ['SOLUSDT'], tfs: ['1h', '4h'], varianti: [{id: 'base'}, {id: 'senzaPareggio'}], ora: () => 1e12, pause: [0, 0]});
+    const n = S.lab.righe.length; atteso(n > 30, 'servono più di 30 prove per la prova: ' + n);
+    S.lab.errori = {'ZZZUSDT|1d': 'nessuna risposta'};
+    const L = JSON.parse(BS.diagnosi.crea(S, {ora: 1e12})).lab;
+    atteso(L.righe.length === n && L.prove === n, 'la diagnosi deve avere tutte le ' + n + ' prove: ' + L.righe.length);
+    atteso(L.righe.every((r, i) => i === 0 || (L.righe[i - 1].tV ?? -99) >= (r.tV ?? -99)), 'prove non ordinate dalla migliore');
+    atteso(L.righe[0].u && L.righe[0].g && 'mV' in L.righe[0] && L.errori['ZZZUSDT|1d'] === 'nessuna risposta' && Array.isArray(L.confrontoUscite), 'campi mancanti');
+    return n + ' prove tutte presenti · ordinate · errori · confronto';
   }}
 );
 })(globalThis.BS = globalThis.BS || {});

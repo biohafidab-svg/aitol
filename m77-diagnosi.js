@@ -138,8 +138,14 @@ function crea(S, extra) {
     riepilogo: riepilogo(D),
     pacchetti: BS.pacchetto ? (S.pacchetti || []).map(P => BS.pacchetto.rapporto(S, P, extra.ora)) : null,
     operazioni: D.slice(-300).map(d => Object.assign({}, d, {nome: BS.u.nome(d.sym)})),
-    lab: S.lab ? {t: S.lab.t, migliore: S.lab.migliore || null, senzaStoria: S.lab.senzaStoria || null, falliti: S.lab.falliti || null, opMedie: S.lab.opMedie || null,
-      righe: (S.lab.righe || []).slice().sort((a, b) => (b.t || -99) - (a.t || -99)).slice(0, 30)} : null,
+    // tutte le prove in forma compatta, dalla migliore (t della verifica); campi: s strategia, tf, u uscite, g giudizio,
+    // nS/mS operazioni e media % nello studio, nV/mV/tV nella verifica, nVivo/mVivo dal vivo, x crypto usate, nota
+    lab: S.lab ? {t: S.lab.t, prove: (S.lab.righe || []).length, m: S.lab.m || null, varianti: S.lab.varianti || null, migliore: S.lab.migliore || null, soglie: S.lab.soglie || null,
+      senzaStoria: S.lab.senzaStoria || null, falliti: S.lab.falliti || null, errori: S.lab.errori || null, opMedie: S.lab.opMedie || null,
+      righe: (S.lab.righe || []).slice().sort((a, b) => (b.tV ?? -99) - (a.tV ?? -99)).map(r => {
+        const o = {s: r.strat, tf: r.tf, u: r.varNome || r.variante || 'uscite di base', g: r.label, nS: r.nS, mS: r2(r.mS), nV: r.nV, mV: r2(r.mV), tV: r2(r.tV), x: r.nSym};
+        if (r.nVivo) { o.nVivo = r.nVivo; o.mVivo = r2(r.mVivo); } if (r.nota) o.nota = r.nota; return o; }),
+      confrontoUscite: BS.lab.confrontoUscite ? BS.lab.confrontoUscite(S.lab).map(g => ({s: g.strat, tf: g.tf, uscite: g.v.slice().sort((a, b) => (b.mV || -99) - (a.mV || -99)).map(x => x.nome + ' ' + (x.nV ? (x.mV > 0 ? '+' : '') + r2(x.mV) + '% su ' + x.nV + ' (t ' + r2(x.tV) + ', ' + x.label + ')' : '—'))})) : null} : null,
     cronologia: (S.cronologia || []).slice(-48).map(c => Object.assign({}, c, {msMedio: (c.giri + c.interrotti) ? Math.round(c.msTot / (c.giri + c.interrotti)) : null,
       rich: Object.fromEntries(Object.entries(c.rich || {}).map(([h, r]) => [h, {n: r.n, falliti: r.ko, msMedio: Math.round(r.msTot / r.n), msMax: r.msMax}]))})),
     segnaliScartati: {riepilogo: riepilogoOmbre((S.ombre || []).filter(o => o.tipo === 'segnale')), aperti: (S.ombre || []).filter(o => !o.esito && o.tipo === 'segnale').length,

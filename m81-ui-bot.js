@@ -220,13 +220,15 @@ function card(b) {
 }
 
 function hud(B, reale) {
-  const tot = B.map(totale), gu = tot.filter(x => x > 0).reduce((a, x) => a + x, 0), pe = tot.filter(x => x < 0).reduce((a, x) => a + x, 0), net = gu + pe;
+  // GUADAGNO / PERDITA = somma delle operazioni chiuse in utile / in perdita (dal diario); NETTO = risultato dei bot, posizioni aperte comprese
+  const ids = new Set(B.map(b => b.id)), D = (BS.app.S.diario || []).filter(x => ids.has(x.b));
+  const gu = D.reduce((a, x) => a + (x.pnl > 0 ? x.pnl : 0), 0), pe = D.reduce((a, x) => a + (x.pnl < 0 ? x.pnl : 0), 0), net = B.reduce((a, b) => a + totale(b), 0);
   const nOp = B.reduce((a, b) => a + b.nOp, 0), vin = B.reduce((a, b) => a + b.vinte, 0), aperte = B.reduce((a, b) => a + b.posizioni.length, 0);
   return UI.hh(reale ? 'BOT REALE' : 'BOT SIMULAZIONE') +
     '<div class="bs-hud' + (reale ? ' bs-hud-re' : '') + '"><div><i>GUADAGNO</i><b>' + UI.n(gu) + '</b></div><div><i>PERDITA</i><b class="' + (pe < 0 ? 'neg' : '') + '">' + Math.abs(pe).toFixed(2) + '</b></div>' +
     '<div><i>NETTO</i><b class="' + (net < 0 ? 'neg' : '') + '">' + UI.n(net) + '</b></div><div><i>BOT</i><b>' + B.filter(b => b.acceso).length + '/' + B.length + '</b></div>' +
     '<div><i>OPERAZIONI</i><b>' + nOp + (nOp ? ' · ' + Math.round(vin / nOp * 100) + '%' : '') + '</b></div><div><i>APERTE</i><b>' + aperte + '</b></div>' +
-    '<div class="bs-hq"><span>' + (reale ? 'SOLDI VERI · USD' : 'SOLDI FINTI · USD') + '</span>' + UI.qm((reale ? 'Somma dei bot in REALE (soldi veri, commissioni incluse).' : 'Somma di tutti i bot in simulazione.') + ' Guadagno e perdita contano i bot in positivo e quelli in negativo (chiuso + ancora aperto). Nella pagina web il bot lavora solo con l\'app aperta: quando la riapri controlla subito le posizioni.') + '</div></div>';
+    '<div class="bs-hq"><span>' + (reale ? 'SOLDI VERI · USD' : 'SOLDI FINTI · USD') + '</span>' + UI.qm((reale ? 'Bot in REALE (soldi veri, commissioni incluse).' : 'Bot in simulazione (i bot dei pacchetti hanno il loro riquadro).') + ' GUADAGNO: somma delle operazioni chiuse in utile. PERDITA: somma di quelle chiuse in perdita. NETTO: guadagno − perdita + quello che stanno facendo le posizioni ancora aperte. OPERAZIONI: chiuse · percentuale di vincenti. Con il motore nel servizio i bot lavorano anche a schermo spento; nella pagina web (senza APK) solo con l\'app aperta.') + '</div></div>';
 }
 // ---------- 📦 PACCHETTO: griglia token × strategie in simulazione ----------
 const PV = () => UI.V.pac = UI.V.pac || (() => { const st = BS.pacchetto.strategie(), pref = ['tartarugaTrend', 'crollo', 'trend', 'opportunista'].filter(x => st.includes(x));
