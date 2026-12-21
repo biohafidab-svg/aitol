@@ -108,7 +108,11 @@ async function storiaDi(fonte, sym, tf) {
 }
 // varianti = [{id, nome, uscite?}]: id 'base' | 'senzaPareggio' | 'trailingStretto' | 'soloStopObiettivo' | 'bot:N' (uscite di un tuo bot)
 async function esegui({S, fonte, strategie, simboli, tfs, ordine, ora, onProg, varianti, pause = [15e3, 65e3]}) {
-  const V = (varianti && varianti.length ? varianti : [{id: 'base'}]).map(v => ({id: v.id, nome: v.nome || (VARIANTI[v.id] || {}).nome || v.id, uscite: v.uscite || usciteDi(v.id)})).filter(v => v.uscite);
+  const V0 = (varianti && varianti.length ? varianti : [{id: 'base'}]).map(v => ({id: v.id, nome: v.nome || (VARIANTI[v.id] || {}).nome || v.id, uscite: v.uscite || usciteDi(v.id)})).filter(v => v.uscite);
+  // uscite identiche (per esempio Bot 1 = uscite di base) si provano UNA volta: le prove ripetute alzerebbero la soglia per niente
+  const V = [], doppie = [];
+  V0.forEach(v => { const k = JSON.stringify(v.uscite), x = V.find(y => JSON.stringify(y.uscite) === k);
+    if (x) { let d = doppie.find(z => z.tenuta === x.nome); if (!d) doppie.push(d = {tenuta: x.nome, uguali: []}); d.uguali.push(v.nome); } else V.push(v); });
   const K0 = BS.LAB_SOGLIE, gruppi = []; strategie.forEach(st => { const T = (BS.strategie.ELENCO[st] || {}).tfs;   // strategie con timeframe propri (Rimbalzo lungo: solo 1d)
     const L = T ? (tfs.filter(tf => T.includes(tf)).length ? tfs.filter(tf => T.includes(tf)) : [T[0]]) : tfs; L.forEach(tf => V.forEach(us => gruppi.push({st, tf, us}))); });
   const prec = new Map(((S.lab && S.lab.righe) || []).map(r => [r.strat + '|' + r.tf + '|' + r.sym + '|' + (r.variante || 'base'), r]));
@@ -151,7 +155,7 @@ async function esegui({S, fonte, strategie, simboli, tfs, ordine, ora, onProg, v
   }
   // giudizio con Holm su tutte le prove insieme
   const m = gruppi.length, ok = gruppi.map(g => { const s = stat(g.studio), v = stat(g.verifica); g.s = s; g.v = v; return s.n >= K0.minStudio && v.n >= K0.minVerifica && s.mean > 0; });
-  const H = holm(gruppi.map((g, i) => ok[i] ? 1 - Phi(g.v.t) : 1), K0.alfa), righe = [];
+  const tGiro = ora(), H = holm(gruppi.map((g, i) => ok[i] ? 1 - Phi(g.v.t) : 1), K0.alfa), righe = [];
   gruppi.forEach((g, i) => {
     let label;
     if (g.s.n < K0.minStudio || g.v.n < K0.minVerifica) label = 'pochi dati';
@@ -162,21 +166,29 @@ async function esegui({S, fonte, strategie, simboli, tfs, ordine, ora, onProg, v
     const p = prec.get(g.st + '|' + g.tf + '|*|' + g.us.id), riga = {strat: g.st, tf: g.tf, sym: '*', variante: g.us.id, varNome: g.us.nome, uscite: g.us.id === 'base' ? undefined : g.us.uscite, nSym: g.nSym, ordine: g.ordine, base: label, nS: g.s.n, mS: g.s.mean, nV: g.v.n, mV: g.v.mean, tV: g.v.t,
       zCrit: invPhi(1 - H.soglia[i]), pFortuna: H.adj[i], crypto: g.perSym.sort((a, b) => b.m - a.m).slice(0, 3).map(x => x.sym), nota: g.nSym ? '' : (g.falliti && g.falliti.length ? 'scaricamento fallito (rete): rifai la prova' : 'nessuna storia disponibile')};
     riga.tCand = label === 'candidata' ? (p && p.base === 'candidata' && p.tCand ? p.tCand : ora()) : null;   // il «dal vivo» parte dal primo giudizio positivo
+    riga.tLab = tGiro; riga.mLab = m;   // data e numero di prove del giro che l'ha giudicata
     righe.push(dalVivo(S, riga));
   });
+  // 📚 STORICO: le prove che questo giro non ha rifatto restano, con la data e il giudizio del loro giro (al massimo 600 righe)
+  const nuove = new Set(righe.map(r => r.strat + '|' + r.tf + '|' + (r.variante || 'base'))), tPrima = (S.lab && S.lab.t) || null, mPrima = (S.lab && S.lab.m) || null;
+  const vecchie = ((S.lab && S.lab.righe) || []).filter(r => !nuove.has(r.strat + '|' + r.tf + '|' + (r.variante || 'base')))
+    .map(r => Object.assign({}, r, {tLab: r.tLab || tPrima, mLab: r.mLab || mPrima})).sort((a, b) => (b.tLab || 0) - (a.tLab || 0)).slice(0, Math.max(0, 600 - righe.length));
   const best = righe.filter(r => r.nV >= K0.minVerifica && r.nS >= K0.minStudio).sort((a, b) => b.tV - a.tV)[0];
   const falliti = Array.from(new Set(gruppi.flatMap(g => g.falliti || []))), senza = Array.from(new Set(gruppi.flatMap(g => g.senza || []))), candMedie = Math.round(gruppi.reduce((a, g) => a + g.s.n + g.v.n, 0) / Math.max(1, gruppi.length));
-  S.lab = {t: ora(), m, righe, soglie: Object.assign({}, K0), simboli: simboli.length, lista: simboli.slice(), senzaStoria: senza, falliti, errori, varianti: V.map(v => v.id), opMedie: candMedie,
+  S.lab = {t: tGiro, m, righe: righe.concat(vecchie), rifatte: righe.length, tenute: vecchie.length, doppie, soglie: Object.assign({}, K0), simboli: simboli.length, lista: simboli.slice(), senzaStoria: senza, falliti, errori, varianti: V.map(v => v.id), opMedie: candMedie,
     migliore: best ? {strat: best.strat, tf: best.tf, variante: best.variante, varNome: best.varNome, t: best.tV, serve: invPhi(1 - K0.alfa / m)} : null};
   return S.lab;
 }
 // riga del log a fine Lab (uguale nella pagina e nel motore)
 function riassunto(L) {
-  const R = L.righe, n = k => R.filter(r => r.label === k).length, nome = st => (BS.strategie.ELENCO[st] || {nome: st}).nome;
+  let R = L.righe; const n = k => R.filter(r => r.label === k).length, nome = st => (BS.strategie.ELENCO[st] || {nome: st}).nome;
   const err = Object.entries(L.errori || {}), tipi = Array.from(new Set(err.map(([, e]) => e))).slice(0, 2);
+  const R0 = R; R = R0.filter(r => !L.t || !r.tLab || r.tLab === L.t);   // il riassunto parla del giro appena fatto
   return '🧪 Lab: ' + R.length + ' prove' + ((L.varianti || []).length > 1 ? ' (' + L.varianti.length + ' tipi di uscita)' : '') + ' · ' + n('candidata') + ' candidate · ' + n('confermata') + ' confermate · ' + n('debole') + ' deboli · ' + n('scartata') + ' scartate · ' + n('pochi dati') + ' con pochi dati · operazioni medie per prova ' + L.opMedie +
     ((L.senzaStoria || []).length ? ' · ⚠ senza storia: ' + L.senzaStoria.map(u.nome).join(', ') : '') +
     (err.length ? ' · 📡 storia non scaricata dopo 3 tentativi: ' + err.map(([k]) => u.nome(k.split('|')[0]) + ' ' + k.split('|')[1]).join(', ') + ' (motivo: ' + tipi.join(' / ') + ')' : '') +
+    ((L.doppie || []).length ? ' · uscite uguali provate una volta: ' + L.doppie.map(d => d.uguali.join(', ') + ' = ' + d.tenuta).join('; ') : '') +
+    (L.tenute ? ' · ' + L.tenute + ' prove dei giri precedenti conservate' : '') +
     (L.migliore ? ' · migliore ' + nome(L.migliore.strat) + ' ' + L.migliore.tf + (L.migliore.variante && L.migliore.variante !== 'base' ? ' · ' + L.migliore.varNome : '') + ' t=' + L.migliore.t.toFixed(2) + ' (serve ' + L.migliore.serve.toFixed(2) + ')' : '');
 }
 // confronto delle uscite: per ogni strategia × timeframe, la media in verifica di ogni variante (solo informazione: il giudizio resta quello di Holm)

@@ -41,6 +41,8 @@ function completa(S) {
   Object.assign(BS.nomi, S.nomi);   // nomi delle crypto solo-Solana (per mostrarli; si compra sempre tramite indirizzo)
   S.bots = Array.isArray(S.bots) ? S.bots : []; S.log = Array.isArray(S.log) ? S.log : []; S.mercato = S.mercato || {};
   S.bots.forEach(b => { ['posizioni', 'ordini', 'inCorso'].forEach(k => { if (!Array.isArray(b[k])) b[k] = []; }); b.cool = b.cool || {}; b.ultimaCandela = b.ultimaCandela || {}; });
+  // timeframe non accettato dalla strategia (es. 🧠 Claude su 4h): lo porto su quello giusto e lo scrivo nel log
+  S.bots.forEach(b => { const da = BS.config.sistemaTf(b); if (da) { b.ultimaCandela = {}; (S.log = S.log || []).push({t: Date.now(), bot: b.id, testo: '🕐 timeframe ' + da + ' non accettato da ' + ((BS.strategie.ELENCO[b.strategia] || {}).nome || b.strategia) + ': portato a ' + b.tf, tipo: 'avviso'}); } });
   return S;
 }
 function leggi(storage, chiave) {

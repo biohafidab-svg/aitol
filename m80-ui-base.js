@@ -97,7 +97,7 @@ UI.pagine = {};
 UI.dopo = [];   // funzioni da chiamare dopo ogni disegno (grafici SVG)
 // conferma visibile: ogni modifica a un bot è salvata subito; il motore la usa dal giro successivo e lo scrive nel log
 UI.V.salvatoT = {};
-UI.botCambiato = function (b) { b.impVer = (b.impVer || 0) + 1; UI.V.salvatoT[b.id] = Date.now(); BS.app.salva(); UI.avvisa('✓ salvato' + (b.acceso ? ' · in uso dal prossimo giro' : ''), true); };
+UI.botCambiato = function (b) { const da = BS.config.sistemaTf(b); if (da) UI.avvisa('Timeframe ' + da + ' non accettato da questa strategia: portato a ' + b.tf); b.impVer = (b.impVer || 0) + 1; UI.V.salvatoT[b.id] = Date.now(); BS.app.salva(); UI.avvisa('✓ salvato' + (b.acceso ? ' · in uso dal prossimo giro' : ''), true); };
 UI.render = function () {
   const A = BS.app; if (!A) return;
   const app = document.getElementById('app'), y = window.scrollY;

@@ -40,6 +40,7 @@ UI.pagine.impostazioni = function () {
     : '<div class="mut" style="font-size:11px">Nel browser il bot lavora solo con la pagina aperta. Il lavoro in sottofondo e le notifiche ci sono nell\'app Android (APK).</div>') +
     (app ? '<div class="bs-riga" style="margin-top:6px"><button class="bs-q" data-az="postazione">🖥 MODALITÀ POSTAZIONE</button>' + UI.qm('Per un telefono dedicato al bot, sempre in carica. Lo schermo resta acceso ma tutto nero e al minimo della luminosità: così Android/Xiaomi non rallenta l\'app e i giri lavorano come con l\'app in mano. Un piccolo LED verde si sposta ogni minuto per non segnare lo schermo. Tocca lo schermo per uscire. Consiglio: se il telefono lo permette, limita la carica all\'80% (Impostazioni → Batteria).') + '</div>' : '') +
     UI.ck('tieni lo schermo acceso mentre l\'app è aperta', 'v:schermo', !!wakeLock, 'Utile se guardi il bot lavorare.', 'schermo') +
+    '<div class="bs-riga" style="margin-top:6px"><button class="bs-q" data-az="pacchettoChat">🧠 PACCHETTO PER UN\'ALTRA CHAT</button>' + UI.qm('Un solo file .md da dare a un\'altra chat per farle analizzare i dati e proporre strategie: dentro ci sono la richiesta già scritta, come leggere la diagnosi, la diagnosi completa, il log e il codice di strategie, indicatori, uscite, animali e Lab di questa versione. Non contiene chiavi, password né dati del wallet. Le strategie che proporrà vanno poi provate nel Lab.') + '</div>' +
     '<div class="bs-riga" style="margin-top:6px"><button class="bs-q" data-az="diagnosi">📋 DIAGNOSI PER CLAUDE</button>' + UI.qm('Crea un file compatto con i numeri per capire perché una strategia va bene o male: ogni operazione con fin dove è salita e scesa, il mercato all\'ingresso, i costi veri, i segnali saltati per motivo, il Lab e il sottofondo. Mandalo a Claude. Non contiene chiavi, password né dati del wallet.') + '</div>' +
     (app ? '<div class="bs-riga" style="margin-top:6px"><span class="mut" style="font-size:11px;flex:1">versione ' + h((N && N.versione) || BS.VERSIONE) + (UI.V.aggErr ? ' · ' + h(UI.V.aggErr) : '') + '</span><button class="bs-q" style="flex:none" data-az="controllaAgg">↻ CONTROLLA AGGIORNAMENTI</button></div>' : '');
   const proveRis = V.proveRis ? '<div style="margin-top:6px">' + (V.proveRis.carico ? '<div class="bs-vuoto">eseguo le prove…</div>' :
@@ -71,6 +72,43 @@ function recupero() {
     UI.qm('Copia dei bot trovata all\'avvio, più ricca dello stato attuale (per esempio dopo l\'aggiornamento 2.3.38 che poteva cancellare i bot). AGGIUNGI mette i bot recuperati accanto a quelli di adesso, in simulazione come erano. SOSTITUISCI riporta tutto com\'era, impostazioni comprese (prima scarico una copia di adesso).') +
     '<div class="bs-riga" style="margin-top:6px"><button class="bs-q bs-go" data-az="recAggiungi">＋ AGGIUNGI</button><button class="bs-q" data-az="recSostituisci">↺ SOSTITUISCI</button><button class="bs-q bs-dg" style="flex:none" data-az="recScarta">✕</button></div></div>';
 }
+// testi condivisi da 📋 Diagnosi, ⬇️ Log e 🧠 Pacchetto per un'altra chat
+async function testoDiagnosi() {
+  const A = BS.app; let apk = null; try { if (BS.nativo.presente()) apk = await BS.nativo.info(); } catch (e) {}
+  const ls = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  return BS.diagnosi.crea(A.S, {ora: A.ctx.ora(), apk, rete: A.ctx.statoRete ? A.ctx.statoRete() : null, motore: A.motore ? A.motore.info() : {nelServizio: false},
+    sottofondo: {ultimoGiroServizio: +ls('aitol_giroServ') || null, giriFatti: +ls('aitol_giriFatti') || null, durataGiroMs: +ls('aitol_giroDurata') || null}});
+}
+function testoLog() { const S = BS.app.S, nomi = Object.fromEntries(S.bots.map(b => [b.id, b.nome])); return S.log.map(l => new Date(l.t).toLocaleString('it-IT') + (l.bot && nomi[l.bot] ? ' [' + nomi[l.bot] + ']' : '') + ' ' + l.testo).join('\n'); }
+// codice dei moduli preso dall'app stessa (la pagina contiene tutti i moduli, ognuno preceduto da «/* ===== nome ===== */»)
+const SORGENTI = ['m10-indicatori.js', 'm11-indicatori-extra.js', 'm20-strategie.js', 'm21-iniettate.js', 'm35-profili.js', 'm40-uscite.js', 'm45-prova-rapida.js', 'm46-lab.js'];
+function sorgente(f) {
+  for (const sc of document.scripts) { const t = sc.textContent || '', a = t.indexOf('/* ===== ' + f + ' ====='); if (a < 0) continue; const b = t.indexOf('/* ===== m', a + 12); return t.slice(a, b < 0 ? t.length : b).trim(); }
+  return '(modulo ' + f + ' non trovato in questa versione)';
+}
+const PROMPT_CHAT = `# 1. Richiesta (da leggere per prima)
+
+Questo file viene dall'app AITOL: bot di trading crypto su Solana/Jupiter, solo acquisti (spot long), che gira su uno smartphone Android. Contiene, nell'ordine: questa richiesta, come leggere la diagnosi, la diagnosi completa (JSON), il log e il codice di strategie, indicatori, uscite, animali, prova sul passato e Lab. Rispondi in italiano.
+
+Cosa ti chiedo:
+1. Analizza i dati: quali strategie, timeframe e tipi di uscita vanno meglio o peggio, nel Lab (sul passato) e dal vivo (operazioni in simulazione); dove si perde (ingressi sbagliati, stop, pareggio, trailing, costi, mercato).
+2. Tieni separati FATTI (numeri presi dai dati), IPOTESI (spiegazioni possibili) e PROPOSTE. Se una cosa non si può capire dai dati scrivi «non determinabile con le informazioni disponibili»: non inventare.
+3. Proponi al massimo 1 o 2 strategie nuove (o modifiche), con regole semplici, poche, fisse e scritte PRIMA di qualunque prova, nel formato delle strategie di m20-strategie.js e usando solo gli indicatori che esistono in m10-indicatori.js (o dicendo chiaramente quale indicatore andrebbe aggiunto).
+4. Spiega perché dovrebbe funzionare e in quali mercati NON funzionerà.
+
+Regole importanti:
+- Niente promesse di guadagno. Una proposta resta un'ipotesi finché non passa il Lab dell'app (studio 70% / verifica 30% con correzione di Holm) e poi la prova dal vivo in simulazione.
+- Attenzione all'autoinganno: una regola pensata guardando questi stessi risultati tende ad adattarsi al passato. Meglio poche regole sensate che tante regole «aggiustate».
+- I soldi veri restano bloccati finché il Lab non conferma una strategia; la chiave del wallet non è in questo file e non va mai chiesta.
+- Non c'è Telegram; i bot comprano solo per indirizzo (mint); i token nuovi partono in simulazione.`;
+const GLOSSARIO = `- **leggimi** (dentro la diagnosi): spiegazione breve dei campi scritta dall'app.
+- **operazioni**: una per operazione chiusa. s = strategia, sub = strategia usata davvero (per l'Opportunista), tf = timeframe, sym = coppia, b = id del bot, pnlPct / pnl = risultato % e in $ (costi inclusi), mfe / mae = fin dove il prezzo è salito / sceso dopo l'ingresso (%), m = motivo dell'uscita (stop, pareggio, trailing, obiettivo, tempo, regola della strategia), dur = durata in ms, i = mercato all'ingresso, so = slittamento in uscita %, uv = tipo di uscite del bot, modo = sim (soldi finti) o reale.
+- **lab**: giudizio sul passato. Ogni riga è strategia × timeframe × uscite (u) con le operazioni di tutte le crypto insieme. nS / mS = operazioni e media % nello STUDIO (primo 70% della storia); nV / mV / tV = operazioni, media % e t-statistica nella VERIFICA (ultimo 30%). g = giudizio: «candidata» (passa la correzione di Holm per il numero di prove), «confermata» (candidata + prova dal vivo positiva), «debole» (positiva ma non abbastanza da escludere la fortuna), «scartata», «pochi dati». m = numero di prove del giro, migliore.serve = t necessario. giro = data del giro per le prove conservate da giri precedenti. confrontoUscite = stessa strategia con uscite diverse.
+- **pacchetti**: griglie di bot in simulazione (token × strategia) per confrontare le strategie dal vivo nello stesso periodo.
+- **bots**: impostazioni e stato dei bot (uscite: pareggio, trailing, scadenza; profilo = animale).
+- **mercato / cronologia**: regime di BTC (ribasso lento = sotto la media 200 giorni in discesa; rapido = sotto la media 50 giorni).
+- **segnaliScartati / ordiniLimite / costiVeri**: segnali saltati per motivo, ordini limite (eseguiti, scaduti, scappati) e costi veri misurati.
+- **log**: righe [data, bot, tipo, testo] degli ultimi eventi.`;
 // scelta di un file di backup (usata anche dalla procedura guidata quando lo stato è vuoto)
 UI.scegliBackup = function () {
   let inp = document.getElementById('fileImporta');
@@ -128,15 +166,14 @@ Object.assign(UI.azioni, {
     catch (e) { UI.avvisa('Non riuscito: ' + e.message); }
     UI.render();
   },
-  diagnosi: async () => {
-    const A = BS.app; let apk = null; try { if (BS.nativo.presente()) apk = await BS.nativo.info(); } catch (e) {}
-    const ls = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
-    const testo = BS.diagnosi.crea(A.S, {ora: A.ctx.ora(), apk, rete: A.ctx.statoRete ? A.ctx.statoRete() : null, motore: A.motore ? A.motore.info() : {nelServizio: false},
-      sottofondo: {ultimoGiroServizio: +ls('aitol_giroServ') || null, giriFatti: +ls('aitol_giriFatti') || null, durataGiroMs: +ls('aitol_giroDurata') || null}});
-    scarica('aitol-diagnosi-' + dataFile() + '.json', testo); UI.avvisa('Diagnosi creata: mandala a Claude', true);
+  diagnosi: async () => { scarica('aitol-diagnosi-' + dataFile() + '.json', await testoDiagnosi()); UI.avvisa('Diagnosi creata: mandala a Claude', true); },
+  pacchettoChat: async () => {
+    const testo = PROMPT_CHAT + '\n\n# 2. Come leggere la diagnosi\n\n' + GLOSSARIO + '\n\n# 3. Diagnosi completa (JSON)\n\n```json\n' + await testoDiagnosi() + '\n```\n\n# 4. Log completo\n\n```text\n' + testoLog() + '\n```\n\n# 5. Codice di AITOL ' + BS.VERSIONE + ' (strategie, indicatori, uscite, animali, prova sul passato, Lab)\n\n' +
+      SORGENTI.map(f => '## ' + f + '\n\n```javascript\n' + sorgente(f) + '\n```').join('\n\n') + '\n';
+    scarica('aitol-per-analisi-' + dataFile() + '.md', testo, 'text/markdown'); UI.avvisa('Pacchetto creato (' + Math.round(testo.length / 1024) + ' KB): mandalo a un\'altra chat', true);
   },
   esporta: () => { BS.app.S.ultimoBackup = BS.app.ctx.ora(); BS.app.salva(); scarica('bot-semplice-backup-' + dataFile() + '.json', BS.stato.esporta(BS.app.S)); UI.avvisa('Backup scaricato', true); UI.render(); },
-  esportaLog: () => { const S = BS.app.S, nomi = Object.fromEntries(S.bots.map(b => [b.id, b.nome])); scarica('bot-semplice-log-' + dataFile() + '.txt', S.log.map(l => new Date(l.t).toLocaleString('it-IT') + (l.bot && nomi[l.bot] ? ' [' + nomi[l.bot] + ']' : '') + ' ' + l.testo).join('\n'), 'text/plain'); },
+  esportaLog: () => scarica('bot-semplice-log-' + dataFile() + '.txt', testoLog(), 'text/plain'),
   importa: () => UI.scegliBackup(),
   recAggiungi: async () => {
     const R = leggiRecupero(), A = BS.app; if (!R) return;

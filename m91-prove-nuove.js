@@ -1042,6 +1042,28 @@ P.push(
     const nb = BS.lab.botDaRiga(S, S.lab.righe[0], 5);
     atteso(nb.modo === 'sim' && nb.acceso && nb.strategia === 'claude' && nb.tf === '1d' && !nb.uscite.pareggio.attivo && nb.universo.lista.map(x => x.sym).join() === 'SOLUSDT' && !nb.lab, 'bot dalla riga: ' + JSON.stringify([nb.modo, nb.tf, nb.universo.lista]));
     return 'compra alla ripartenza · rischio/obiettivo 2,5 · filtro BTC · niente futuro · Lab · pacchetto · bot dalla riga';
+  }},
+  {nome: '📚 Lab: uscite uguali provate una volta, prove dei giri precedenti conservate; 🕐 timeframe non accettato corretto', async fn() {
+    const {S} = BS.prove.ambiente({}), K = BS.prove.serie(1500, 9), fonte = {storia: async () => K};
+    const b1 = BS.prove.bot(S, {nome: 'Bot 1'}); b1.uscite = BS.lab.usciteDi('base');
+    // giro 1: trend e rottura con 2 uscite; giro 2: solo trend, con «uscite di Bot 1» uguali a quelle di base
+    await BS.lab.esegui({S, fonte, strategie: ['trend', 'rottura'], simboli: ['SOLUSDT'], tfs: ['1h'], varianti: [{id: 'base'}, {id: 'soloStopObiettivo'}], ora: () => 1000, pause: [0, 0]});
+    atteso(S.lab.righe.length === 4 && S.lab.righe.every(r => r.tLab === 1000), 'giro 1: ' + S.lab.righe.length);
+    await BS.lab.esegui({S, fonte, strategie: ['trend'], simboli: ['SOLUSDT'], tfs: ['1h'], varianti: [{id: 'base'}, {id: 'bot:' + b1.id, nome: 'uscite di «Bot 1»', uscite: BS.u.copia(b1.uscite)}], ora: () => 2000, pause: [0, 0]});
+    const L = S.lab;
+    atteso(L.m === 1 && L.rifatte === 1 && L.doppie.length === 1 && L.doppie[0].uguali[0] === 'uscite di «Bot 1»', 'le uscite uguali dovevano essere provate una volta sola: ' + JSON.stringify([L.m, L.doppie]));
+    atteso(L.righe.length === 4 && L.tenute === 3, 'dovevano restare le 3 prove del giro 1 non rifatte: ' + L.righe.length + '/' + L.tenute);
+    const tr = L.righe.find(r => r.strat === 'trend' && r.variante === 'base'), vec = L.righe.find(r => r.strat === 'rottura' && r.variante === 'soloStopObiettivo');
+    atteso(tr.tLab === 2000 && tr.mLab === 1 && vec && vec.tLab === 1000 && vec.mLab === 4, 'date e numero di prove per giro');
+    const rr = BS.lab.riassunto(L); atteso(/^🧪 Lab: 1 prove/.test(rr) && /uscite uguali provate una volta: uscite di «Bot 1» = uscite di base/.test(rr) && /3 prove dei giri precedenti conservate/.test(rr), 'riassunto: ' + rr);
+    const D = JSON.parse(BS.diagnosi.crea(S, {ora: 3000})).lab; atteso(D.conservate === 3 && D.righe.filter(r => r.giro).length === 3, 'diagnosi: prove conservate con la data del giro');
+    // timeframe: 🧠 Claude solo 1d
+    const bc = BS.prove.bot(S, {nome: 'C'}); bc.strategia = 'claude'; bc.tf = '4h';
+    atteso(BS.config.sistemaTf(bc) === '4h' && bc.tf === '1d' && BS.config.sistemaTf(bc) === null, 'sistemaTf');
+    const S2 = BS.stato.nuovoStato(1), b2 = BS.prove.bot(S2, {nome: 'Bot 25'}); b2.strategia = 'claude'; b2.tf = '4h';
+    const S3 = BS.stato.completa(JSON.parse(JSON.stringify(S2)));
+    atteso(S3.bots[0].tf === '1d' && S3.log.some(l => /timeframe 4h non accettato/.test(l.testo)), 'al caricamento il bot su 4h doveva passare a 1d con una riga nel log');
+    return 'doppie unite · storico · date · riassunto · diagnosi · timeframe corretto';
   }}
 );
 })(globalThis.BS = globalThis.BS || {});

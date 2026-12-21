@@ -122,5 +122,8 @@ function controllaBot(b) {
 }
 // scadenza di un ordine limite: ore scelte (0 = mai), ma mai meno di una candela del timeframe (bot e Lab uguali)
 function scadenzaMs(O, tf) { const ore = O && O.scadenzaOre; return ore ? Math.max(ore * 3600e3, BS.TF[tf] || 0) : null; }
-BS.config = {scadenzaMs, nuovoBot, applicaLivello, controllaBot};
+// timeframe accettati dalla strategia (🧠 Claude: solo 1d; 🐢📈 Trend lento: 4h e 1d); se il bot ne ha un altro lo porto sul primo accettato
+function tfAmmessi(strategia) { const E = BS.strategie && BS.strategie.ELENCO[strategia]; return E && E.tfs ? E.tfs.slice() : null; }
+function sistemaTf(b) { const T = tfAmmessi(b.strategia); if (!T || T.includes(b.tf)) return null; const da = b.tf; b.tf = T[0]; return da; }
+BS.config = {scadenzaMs, nuovoBot, applicaLivello, controllaBot, tfAmmessi, sistemaTf};
 })(globalThis.BS = globalThis.BS || {});
