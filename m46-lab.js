@@ -170,8 +170,10 @@ async function esegui({S, fonte, strategie, simboli, tfs, ordine, ora, onProg, v
     righe.push(dalVivo(S, riga));
   });
   // 📚 STORICO: le prove che questo giro non ha rifatto restano, con la data e il giudizio del loro giro (al massimo 600 righe)
+  // (via anche le vecchie righe con le STESSE uscite di una variante appena provata: es. «uscite di Bot 1» = uscite di base)
+  const usc = r => JSON.stringify(r.uscite || usciteDi('base')), stesse = new Set(righe.map(r => r.strat + '|' + r.tf + '|' + usc(r)));
   const nuove = new Set(righe.map(r => r.strat + '|' + r.tf + '|' + (r.variante || 'base'))), tPrima = (S.lab && S.lab.t) || null, mPrima = (S.lab && S.lab.m) || null;
-  const vecchie = ((S.lab && S.lab.righe) || []).filter(r => !nuove.has(r.strat + '|' + r.tf + '|' + (r.variante || 'base')))
+  const vecchie = ((S.lab && S.lab.righe) || []).filter(r => !nuove.has(r.strat + '|' + r.tf + '|' + (r.variante || 'base')) && !stesse.has(r.strat + '|' + r.tf + '|' + usc(r)))
     .map(r => Object.assign({}, r, {tLab: r.tLab || tPrima, mLab: r.mLab || mPrima})).sort((a, b) => (b.tLab || 0) - (a.tLab || 0)).slice(0, Math.max(0, 600 - righe.length));
   const best = righe.filter(r => r.nV >= K0.minVerifica && r.nS >= K0.minStudio).sort((a, b) => b.tV - a.tV)[0];
   const falliti = Array.from(new Set(gruppi.flatMap(g => g.falliti || []))), senza = Array.from(new Set(gruppi.flatMap(g => g.senza || []))), candMedie = Math.round(gruppi.reduce((a, g) => a + g.s.n + g.v.n, 0) / Math.max(1, gruppi.length));

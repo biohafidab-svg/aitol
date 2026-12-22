@@ -243,10 +243,12 @@ async function giroBot(ctx, bot, prezzi, pausa, assente, fase, G) {
   }
   const crolloOk = BS.strategie.attive().includes('crollo');   // la strategia del crollo è accesa (pagina STRATEGIE)
   const soloCrollo = camDiBot(bot) && crolloOk && (crolloAttivo(S, now) || !!pausa);   // 🦎 in crollo o in pausa BTC: solo supporti solidi
-  let blocco = !bot.acceso ? 'bot spento' : bot.modo === 'reale' && !realeAperto(S) ? '🔒 reale chiuso: nessuna strategia confermata dal Lab e sblocco manuale spento' : fr.bloccato ? '🛑 freno: perdita ' + u.usd(fr.perdita) + ' ≥ ' + u.usd(bot.soldi.frenoUsd) : frenoGiorno(ctx, bot) || (camDiBot(bot) && crolloOk ? '' : pausa);
+  let blocco = !bot.acceso ? 'bot spento' : bot.modo === 'reale' && !realeAperto(S) ? '🔒 reale chiuso: nessuna strategia confermata dal Lab e sblocco manuale spento' : fr.bloccato ? '🛑 freno: perdita ' + u.usd(fr.perdita) + ' ≥ ' + u.usd(bot.soldi.frenoUsd) : frenoGiorno(ctx, bot) || ((camDiBot(bot) && crolloOk) || bot.strategia === 'crollo' ? '' : pausa);   // 🦎🩸 il Supporto nel crollo lavora proprio durante la pausa
   if (blocco !== (bot.blocco || '')) {
-    if (blocco && blocco !== 'bot spento') ctx.log(bot, '⛔ nuovi acquisti fermi: ' + blocco, 'avviso');
-    else if (!blocco && bot.blocco && bot.blocco !== 'bot spento') ctx.log(bot, '✅ acquisti di nuovo consentiti', 'info');
+    // la ₿ pausa è di tutti i bot: è già scritta una volta sola nel log («⏸ ₿ pausa…» / «▶️ pausa BTC finita»), non una riga per bot
+    const diPausa = x => !!x && /^₿ pausa/.test(x);
+    if (blocco && blocco !== 'bot spento' && !diPausa(blocco)) ctx.log(bot, '⛔ nuovi acquisti fermi: ' + blocco, 'avviso');
+    else if (!blocco && bot.blocco && bot.blocco !== 'bot spento' && !diPausa(bot.blocco)) ctx.log(bot, '✅ acquisti di nuovo consentiti', 'info');
     bot.blocco = blocco;
   }
 
@@ -313,7 +315,12 @@ async function giroBot(ctx, bot, prezzi, pausa, assente, fase, G) {
       if ((bot.ultimaCandela[kc] || 0) >= last.t) continue; bot.ultimaCandela[kc] = last.t;
       const A0 = BS.ind.analyze(c); if (!A0) continue;
       if (sid === 'claude' && !rifBtc) rifBtc = BS.strategie.mappaRif(await candele('BTCUSDT', '1d', 120));   // 🧠 forza relativa contro BTC
-      const A = BS.strategie.vista(A0, c, c.length - 1, sid === 'claude' ? rifBtc : null); let sig = BS.strategie.segnale(sid, A, sid === bot.strategia ? P : Pc); if (!sig) continue;
+      const A = BS.strategie.vista(A0, c, c.length - 1, sid === 'claude' ? rifBtc : null); let sig = BS.strategie.segnale(sid, A, sid === bot.strategia ? P : Pc);
+      if (!sig && A._scarto && sid === 'crollo') {   // 🩸 quasi crollo: una riga per crypto, timeframe e candela (anche se lo guardano più bot)
+        const Q = S.quasiCrolli = S.quasiCrolli || [], tc = c[c.length - 1].t;
+        if (!Q.some(q => q.sym === sym && q.tf === tf && q.tc === tc)) { Q.push({t: now, tc, sym, tf, giu: A._scarto.giu, motivo: A._scarto.motivo}); if (Q.length > 60) Q.splice(0, Q.length - 60); }
+      }
+      if (!sig) continue;
       if (sid !== bot.strategia) sig = Object.assign({}, sig, {strategia: sid, motivo: '🦎🩸 ' + sig.motivo});
       if (!meglio || sig.score > meglio.sig.score) meglio = {it, A, sig, tf, p: prezzi[sym] > 0 ? prezzi[sym] : null};
     }
@@ -331,7 +338,7 @@ async function giroBot(ctx, bot, prezzi, pausa, assente, fase, G) {
     const sym = x.it.sym, nome = u.nome(sym);
     if (occupati(bot) >= bot.soldi.posMax) { ctx.log(bot, '⏭ ' + nome + ': segnale saltato, posizioni massime (' + bot.soldi.posMax + ')', 'info'); continue; }
     const cf = conflitto(S, bot, sym, x.it.mint, x.tf); if (cf) { ctx.log(bot, '⏭ ' + cf, 'info'); continue; }
-    const tipoO = opp || x.sig.strategia === 'crollo' ? (BS.strategie.ELENCO[x.sig.strategia] || {}).ordineConsigliato || bot.ordine.tipo : bot.ordine.tipo;   // 🧭 Opportunista: ordine consigliato da ogni strategia
+    const sS = x.sig.strategia || bot.strategia, tipoO = opp || sS === 'crollo' ? (BS.strategie.ELENCO[sS] || {}).ordineConsigliato || bot.ordine.tipo : bot.ordine.tipo;   // 🦎🩸 il crollo compra SEMPRE con limite sul supporto (anche se il bot è impostato a mercato)   // 🧭 Opportunista: ordine consigliato da ogni strategia
     if (tipoO === 'limite') {
       const lim = u.num(x.sig.livello) ? x.sig.livello : x.A.close - bot.ordine.distAtr * x.A.atr; if (!(lim > 0)) continue;
       if (x.p > 0 && x.p <= lim) { vivo(); await compra(ctx, bot, {sym, nome, mint: x.it.mint, dec: x.it.dec, tf: x.tf, sig: x.sig, atr: x.A.atr, tCandela: x.A.t, motivo: x.sig.motivo, ind: indDi(x.A, x.sig), liq: x.it.liq, reg: camDi(bot, x.A, S)}, x.p); continue; }

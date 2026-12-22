@@ -239,15 +239,17 @@ const STRATEGIE = {
       const i = A.i, g = Math.round(K.guarda); if (i < 80) return null;
       const px = A.close, atr = A.atr; if (!(atr > 0)) return null;
       let mx = 0; for (let k = i - g; k <= i; k++) mx = Math.max(mx, A.hi[k]);
-      const giu = (mx - px) / atr; if (giu < K.crolloK) return null;
-      const zones = I().srZones(A, K.lookback); if (!zones) return null;
+      // «quasi crollo»: da 2/3 della discesa richiesta in su, il motivo dello scarto resta in A._scarto (diagnosi: quasiCrolli)
+      const giu = (mx - px) / atr, no = m => { if (giu >= K.crolloK * 2 / 3) A._scarto = {giu: Math.round(giu * 10) / 10, motivo: m}; return null; };
+      if (giu < K.crolloK) return no('discesa ' + giu.toFixed(1) + ' ATR, ne servono ' + K.crolloK);
+      const zones = I().srZones(A, K.lookback); if (!zones) return no('zone di supporto non calcolabili');
       const pool = zones.filter(z => z.touches >= 2 && z.solidity >= K.minSolid);
-      const sup = pool.filter(z => z.hi < px).sort((a, b) => b.c - a.c)[0]; if (!sup) return null;
+      const sup = pool.filter(z => z.hi < px).sort((a, b) => b.c - a.c)[0]; if (!sup) return no('nessun supporto solido (solidità ≥ ' + K.minSolid + ') sotto il prezzo');
       const res = zones.filter(z => z.touches >= 2 && z.lo > px).sort((a, b) => a.c - b.c)[0];
-      const lim = sup.hi, dist = (px - lim) / atr; if (dist > K.maxDist) return null;
-      const bp = I().srBreakProb('sup', sup, A, px); if (bp > K.maxBreak) return null;
+      const lim = sup.hi, dist = (px - lim) / atr; if (dist > K.maxDist) return no('supporto troppo lontano: ' + dist.toFixed(1) + ' ATR (max ' + K.maxDist + ')');
+      const bp = I().srBreakProb('sup', sup, A, px); if (bp > K.maxBreak) return no('supporto a rischio: rottura ' + bp + '% (max ' + K.maxBreak + '%)');
       const stop = sup.lo - K.stopPad * atr, ob = res ? res.lo - 0.1 * atr : A.e20[i];
-      if (!(stop > 0 && ob > lim && (ob - lim) / (lim - stop) >= K.minRR)) return null;
+      if (!(stop > 0 && ob > lim && (ob - lim) / (lim - stop) >= K.minRR)) return no('rischio/rendimento ' + (stop > 0 && lim > stop ? ((ob - lim) / (lim - stop)).toFixed(1) : '—') + ' (min ' + K.minRR + ')');
       return {score: sup.solidity - bp / 2 + giu, livello: lim, dimensione: 0.5, rrMin: K.minRR, limiti: {stopMaxAtr: 5, obMaxAtr: 12},
         livelli: {tipo: 'prezzo', stop, obiettivo: ob},
         motivo: 'crollo −' + giu.toFixed(1) + ' ATR · supporto ' + BS.u.prezzo(lim) + ' (solidità ' + sup.solidity + ', rottura ' + bp + '%) · obiettivo ' + (res ? 'resistenza ' : 'media 20 ') + BS.u.prezzo(ob) + ' · rischio/rendimento ' + ((ob - lim) / (lim - stop)).toFixed(1)};

@@ -1064,6 +1064,40 @@ P.push(
     const S3 = BS.stato.completa(JSON.parse(JSON.stringify(S2)));
     atteso(S3.bots[0].tf === '1d' && S3.log.some(l => /timeframe 4h non accettato/.test(l.testo)), 'al caricamento il bot su 4h doveva passare a 1d con una riga nel log');
     return 'doppie unite · storico · date · riassunto · diagnosi · timeframe corretto';
+  }},
+  {nome: '🩸 In ₿ pausa il bot «Supporto nel crollo» lavora (ordine limite), gli altri no; la pausa è scritta una volta sola, non una riga per bot', async fn() {
+    const {S, ctx} = BS.prove.ambiente({candele: {SOLUSDT: BS.prove.serie(300, 3)}, prezzi: {SOLUSDT: 100}, btc: -4});
+    const cr = BS.prove.bot(S, {nome: 'crollo', tf: '4h'}); cr.strategia = 'crollo';   // impostato a mercato, come il Bot 3: deve usare comunque il limite
+    const altri = [1, 2, 3, 4, 5].map(i => BS.prove.bot(S, {nome: 'n' + i, tf: '1h'}));
+    const s0 = BS.strategie.segnale;
+    BS.strategie.segnale = (id, A, P) => id === 'crollo' ? {score: 1, livello: 90, dimensione: 0.5, livelli: {tipo: 'prezzo', stop: 85, obiettivo: 110}, motivo: 'prova crollo'} : null;
+    try { await BS.motore.giro(ctx); } finally { BS.strategie.segnale = s0; }
+    atteso(cr.ordini.length === 1 && !cr.blocco, 'il bot del crollo doveva mettere l\'ordine limite anche in pausa: ' + JSON.stringify([cr.blocco, cr.ordini.length]));
+    atteso(altri.every(b => /₿ pausa/.test(b.blocco || '') && !b.ordini.length && !b.posizioni.length), 'gli altri bot dovevano restare in pausa');
+    atteso(S.log.filter(l => /nuovi acquisti fermi/.test(l.testo)).length === 0 && S.log.filter(l => /⏸ ₿ pausa/.test(l.testo)).length === 1, 'la pausa doveva essere scritta una volta sola: ' + S.log.map(l => l.testo).join(' | '));
+    return 'crollo lavora in pausa · altri fermi · una riga sola nel log';
+  }},
+  {nome: '🩸 Quasi crolli: discesa vicina alla soglia o supporto non adatto → motivo salvato per la diagnosi (una riga per crypto e candela)', async fn() {
+    const c = BS.prove.serie(300, 4), A0 = BS.ind.analyze(c), P = BS.strategie.parametri('crollo');
+    let trovati = 0, motivi = new Set();
+    for (let i = 100; i < 299; i++) { const A = BS.strategie.vista(A0, c, i); const sig = BS.strategie.segnale('crollo', A, P); if (!sig && A._scarto) { trovati++; motivi.add(A._scarto.motivo.split(' ')[0]); atteso(A._scarto.giu >= P.crolloK * 2 / 3, 'registrato un caso troppo lontano dal crollo'); } }
+    atteso(trovati > 0, 'nessun quasi crollo su una serie mossa');
+    const {S, ctx} = BS.prove.ambiente({candele: {SOLUSDT: c}, prezzi: {SOLUSDT: c[299].c}});
+    [1, 2].forEach(i => { const b = BS.prove.bot(S, {nome: 'cr' + i, tf: '1h'}); b.strategia = 'crollo'; });
+    const s0 = BS.strategie.segnale; BS.strategie.segnale = (id, A) => { A._scarto = {giu: 2.5, motivo: 'discesa 2.5 ATR, ne servono 3'}; return null; };
+    try { await BS.motore.giro(ctx); } finally { BS.strategie.segnale = s0; }
+    atteso(S.quasiCrolli && S.quasiCrolli.length === 1 && S.quasiCrolli[0].sym === 'SOLUSDT', 'doveva esserci una riga sola (due bot, stessa candela): ' + JSON.stringify(S.quasiCrolli));
+    const D = JSON.parse(BS.diagnosi.crea(S, {ora: 1})); atteso(D.quasiCrolli[0].scartata === 'discesa 2.5 ATR, ne servono 3' && D.quasiCrolli[0].discesaAtr === 2.5, 'quasi crolli nella diagnosi');
+    return trovati + ' quasi crolli sulla serie (' + Array.from(motivi).join(', ') + ') · una riga per candela · diagnosi';
+  }},
+  {nome: '📚 Storico del Lab: le vecchie righe con uscite uguali a una variante appena provata vengono tolte', async fn() {
+    const {S} = BS.prove.ambiente({}), K = BS.prove.serie(1500, 9), fonte = {storia: async () => K};
+    const b1 = BS.prove.bot(S, {nome: 'Bot 1'}); b1.uscite = BS.lab.usciteDi('base');
+    await BS.lab.esegui({S, fonte, strategie: ['trend'], simboli: ['SOLUSDT'], tfs: ['1h'], varianti: [{id: 'bot:' + b1.id, nome: 'uscite di «Bot 1»', uscite: BS.u.copia(b1.uscite)}, {id: 'soloStopObiettivo'}], ora: () => 1000, pause: [0, 0]});
+    atteso(S.lab.righe.some(r => r.variante === 'bot:' + b1.id), 'giro 1');
+    await BS.lab.esegui({S, fonte, strategie: ['trend'], simboli: ['SOLUSDT'], tfs: ['1h'], varianti: [{id: 'base'}], ora: () => 2000, pause: [0, 0]});
+    atteso(!S.lab.righe.some(r => r.variante === 'bot:' + b1.id) && S.lab.righe.some(r => r.variante === 'soloStopObiettivo') && S.lab.righe.length === 2, 'la vecchia riga «uscite di Bot 1» (= base) doveva sparire: ' + S.lab.righe.map(r => r.variante).join(','));
+    return 'doppione tolto · altre righe conservate';
   }}
 );
 })(globalThis.BS = globalThis.BS || {});

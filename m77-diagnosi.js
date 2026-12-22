@@ -136,6 +136,7 @@ function crea(S, extra) {
       pnl: b.pnl, operazioni: b.nOp, vinte: b.vinte, blocco: b.blocco || '', smartOggi: b.sc || null, saltatiOggi: b.salti || null,
       posizioni: b.posizioni, ordiniLimite: b.ordini.map(x => ({nome: x.nome, tf: x.tf, livello: x.livello, t0: x.t0, scade: x.scade, toccato: x.toccato, stopP: x.stopP})), inVerifica: b.inCorso.length})),
     riepilogo: riepilogo(D),
+    quasiCrolli: (S.quasiCrolli || []).slice(-40).map(q => ({quando: new Date(q.t).toISOString().slice(0, 16), crypto: BS.u.nome(q.sym), tf: q.tf, discesaAtr: q.giu, scartata: q.motivo})),
     pacchetti: BS.pacchetto ? (S.pacchetti || []).map(P => BS.pacchetto.rapporto(S, P, extra.ora)) : null,
     operazioni: D.slice(-300).map(d => Object.assign({}, d, {nome: BS.u.nome(d.sym)})),
     // tutte le prove in forma compatta, dalla migliore (t della verifica); campi: s strategia, tf, u uscite, g giudizio,
