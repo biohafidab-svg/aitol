@@ -151,7 +151,7 @@ const STRATEGIE = {
     }
   },
   tartarugaTrend: {
-    id: 'tartarugaTrend', nome: '🐢📈 Trend lento', ordineConsigliato: 'mercato', tfs: ['4h', '1d'],
+    id: 'tartarugaTrend', nome: '🐢📈 Trend lento', ordineConsigliato: 'mercato', tfs: ['4h', '1d'], usciteConsigliate: {pareggio: false, trailing: false},
     descr: 'stile «Turtle»: compra quando supera il massimo di 20 candele, esce sotto il minimo di 10, niente obiettivo',
     aiuto: 'Pensata per candele di 1 giorno (o 4 ore). Compra quando il prezzo chiude sopra il massimo delle ultime 20 candele. Non ha un obiettivo: lascia correre il trend finché dura ed esce quando il prezzo chiude sotto il minimo delle ultime 10 candele (oltre allo stop di sicurezza in ATR). Perde spesso ma poco; guadagna molto nei grandi rialzi. Fa poche operazioni, quindi i costi pesano poco.',
     parametri: {
@@ -173,7 +173,7 @@ const STRATEGIE = {
     esci(A, K) { const i = A.i, M = Math.round(K.uscita); let mn = Infinity; for (let k = i - M; k < i; k++) mn = Math.min(mn, A.lo[k]); return A.close < mn ? 'sotto il minimo di ' + M + ' candele' : null; }
   },
   claude: {
-    id: 'claude', nome: '🧠 Strategia di Claude', ordineConsigliato: 'mercato', tfs: ['1d'],
+    id: 'claude', nome: '🧠 Strategia di Claude', ordineConsigliato: 'mercato', tfs: ['1d'], usciteConsigliate: {pareggio: false, trailing: false},
     descr: 'compra la pausa di chi è già forte: crypto più forte di BTC e in tendenza, che storna verso la media 20 e riparte',
     aiuto: 'Su candele di 1 giorno. 1) La crypto deve essere salita più di BTC negli ultimi N giorni (forza relativa). 2) Deve essere in tendenza: chiusura sopra la media 50, e la media 50 sale. 3) Negli ultimi giorni deve aver fatto una pausa: il prezzo è sceso fino vicino alla media 20 e l\'RSI è sceso sotto 50. 4) Compra solo quando una candela chiude sopra il massimo del giorno prima (la ripartenza), per evitare i trade che non salgono mai. Stop sotto il minimo della pausa, obiettivo a 2,5 volte il rischio, esce prima se chiude sotto la media 50. Opera poco: con BTC in ribasso compra solo le crypto che resistono. Regole decise prima del Lab e non ritoccate dopo: va giudicata così com\'è.',
     parametri: {
@@ -202,7 +202,7 @@ const STRATEGIE = {
     esci(A) { return A.close < A.e50[A.i] ? 'sotto la media 50' : null; }
   },
   rotazione: {
-    id: 'rotazione', nome: '🔄 Rotazione momentum', ordineConsigliato: 'mercato', tfs: ['1d'], classifica: true,
+    id: 'rotazione', nome: '🔄 Rotazione momentum', ordineConsigliato: 'mercato', tfs: ['1d'], classifica: true, usciteConsigliate: {pareggio: false, trailing: false},
     descr: 'ogni settimana tiene le crypto salite di più nelle ultime 4 settimane (sopra la media 50), le altre le cambia',
     aiuto: 'Su candele di 1 giorno. Dà a ogni crypto un punteggio: quanto è salita nelle ultime 4 settimane, solo se è sopra la sua media di 50 giorni. Il bot compra le migliori (fino alle posizioni massime) e le tiene al massimo 7 giorni; poi, se sono ancora tra le più forti, le ricompra al giro dopo. Esce prima se scende sotto la media 50. Va usata su una lista lunga (Top 100). Nei crolli generali scende tutto insieme: il filtro BTC in ribasso conta molto.',
     parametri: {
@@ -291,7 +291,7 @@ const REGIME = {trend: 'tendenza', slancio: 'tendenza', tartarugaTrend: 'tendenz
 STRATEGIE.opportunista = {
   id: 'opportunista', nome: '🧭 Opportunista', ordineConsigliato: 'mercato', multi: true,
   descr: 'sceglie da solo strategia e timeframe tra quelli accesi, in base al tipo di mercato',
-  aiuto: 'Non ha regole proprie. A ogni candela chiusa misura il mercato: ADX alto e media 20 sopra la 50 = TENDENZA (ammessi Trend e Slancio), ADX basso = LATERALE (ammesso Rimbalzo); ADX alto con media 20 sotto la 50 = DISCESA FORTE (ammessa solo Capitolazione, metà importo); Rottura e le strategie aggiunte da te sono ammesse tranne in discesa forte. Il Rimbalzo lungo non viene usato (è per bot dedicati). Tra le strategie accese che danno segnale sceglie quella col punteggio più alto; nel bot guarda tutti i timeframe accesi e tiene il segnale migliore, con una sola posizione per crypto. Ogni posizione esce con le regole della strategia che l\'ha aperta. Le regole di scelta sono fisse: il Lab le prova come una strategia unica.',
+  aiuto: 'Non ha regole proprie. A ogni candela chiusa misura il mercato: ADX alto e media 20 sopra la 50 = TENDENZA (ammessi Trend e Slancio), ADX basso = LATERALE (ammesso Rimbalzo); ADX alto con media 20 sotto la 50 = DISCESA FORTE (ammessa solo Capitolazione, metà importo); Rottura e le strategie aggiunte da te sono ammesse tranne in discesa forte. Il Rimbalzo lungo non viene usato (è per bot dedicati). Ogni strategia è usata solo sui timeframe che accetta (Trend lento e Supporto nel crollo solo 4h e 1d, Strategia di Claude solo 1d). Tra le strategie accese che danno segnale sceglie quella col punteggio più alto; nel bot guarda tutti i timeframe accesi e tiene il segnale migliore, con una sola posizione per crypto. Ogni posizione esce con le regole della strategia che l\'ha aperta. Le regole di scelta sono fisse: il Lab le prova come una strategia unica.',
   parametri: {adxT: par(25, 15, 40, 1, 'ADX tendenza', 'Sopra questo valore (con media 20 sopra la 50) il mercato è in tendenza.'), adxL: par(20, 10, 30, 1, 'ADX laterale', 'Sotto questo valore il mercato è laterale.')},
   segnale(A, K) {
     const A0 = A._0, i = A.i; if (!A0) return null;
@@ -299,9 +299,12 @@ STRATEGIE.opportunista = {
     const adx = A0.adx ? A0.adx[i] : null, tend = adx != null && adx >= K.adxT && A.e20[i] > A.e50[i], lat = adx != null && adx <= K.adxL;
     const giu = adx != null && adx >= K.adxT && A.e20[i] < A.e50[i];
     const reg = tend ? 'tendenza' : giu ? 'discesa' : lat ? 'laterale' : 'misto';
+    // timeframe di queste candele (dal passo tra due candele): ogni strategia solo sui timeframe che accetta (es. 🐢📈 Trend lento solo 4h e 1d)
+    const c = A._c, passo = c && i > 2 ? Math.min(c[i].t - c[i - 1].t, c[i - 1].t - c[i - 2].t, c[i - 2].t - c[i - 3].t) : 0, tf = Object.keys(BS.TF || {}).find(k => BS.TF[k] === passo) || null;
     let best = null;
     for (const id of attive()) {
       if (id === 'opportunista' || STRATEGIE[id].lungo || STRATEGIE[id].classifica) continue;
+      if (STRATEGIE[id].tfs && tf && !STRATEGIE[id].tfs.includes(tf)) continue;
       const r = REGIME[id]; if (reg === 'discesa' ? r !== 'discesa' : r && reg !== 'misto' && r !== reg) continue;
       const s = segnale(id, A, parametri(id, (BS.strategie.mod || {})[id])); if (!s) continue;
       if (!best || s.score > best.s.score) best = {id, s};

@@ -58,9 +58,13 @@ function aggiorna(pos, alto, U) {
 }
 // candela chiusa dopo l'ingresso. soloBasso = candela in cui è avvenuto l'acquisto con limite: il massimo può essere PRIMA dell'acquisto,
 // quindi conta solo il minimo (per lo stop) e la chiusura (per le protezioni) → caso peggiore (revisione 1, punto 6)
-function suCandela(pos, k, U, soloBasso) {
+// rif (solo dal vivo) = lo stop com'era all'INIZIO di questa candela {stop, motivo}: pareggio e trailing alzati DURANTE la candela dai prezzi
+// dal vivo non si confrontano col minimo della stessa candela, perché quel minimo può essere venuto PRIMA del rialzo (uscita fantasma).
+// I minimi dopo il rialzo li controlla già suPrezzo, prezzo per prezzo.
+function suCandela(pos, k, U, soloBasso, rif) {
   if (u.num(k.l)) pos.minP = Math.min(pos.minP || pos.entry, k.l);   // per la diagnosi: quanto è sceso al massimo
-  if (k.l <= pos.stop) return {motivo: motivoStop(pos), px: Math.min(pos.stop, k.o)};
+  if (rif && u.num(rif.stop) && rif.stop < pos.stop) { if (k.l <= rif.stop) return {motivo: rif.motivo || 'stop', px: Math.min(rif.stop, k.o)}; }
+  else if (k.l <= pos.stop) return {motivo: motivoStop(pos), px: Math.min(pos.stop, k.o)};
   if (!soloBasso && !pos.obLibero && k.h >= pos.obiettivo) return {motivo: 'obiettivo', px: Math.max(pos.obiettivo, k.o)};
   aggiorna(pos, soloBasso ? k.c : k.h, U);
   return null;

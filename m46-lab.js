@@ -48,7 +48,7 @@ const VARIANTI = {
   trailingStretto: {nome: 'trailing stretto', descr: 'il trailing parte prima (1 ATR) e segue più vicino (0,8 ATR)', patch: U => { Object.assign(U.trailing, {attivo: true, attivaAtr: 1, distAtr: 0.8, attivaPct: 1.5, distPct: 0.8}); return U; }},
   soloStopObiettivo: {nome: 'solo stop e obiettivo', descr: 'niente pareggio né trailing', patch: U => { U.pareggio.attivo = false; U.trailing.attivo = false; return U; }}
 };
-const usciteDi = id => VARIANTI[id] ? VARIANTI[id].patch(BS.u.copia(BS.config.nuovoBot().uscite)) : null;
+const usciteDi = id => VARIANTI[id] ? VARIANTI[id].patch(BS.u.copia(BS.config.nuovoBot({usciteDiBase: true}).uscite)) : null;   // base = bot nuovo senza le uscite consigliate dalla strategia
 // impronta delle uscite che contano per il risultato (per riconoscere una variante in un bot)
 // (solo ciò che le varianti cambiano: protezione, pareggio, trailing; scadenza e regola dipendono da timeframe e strategia)
 const impronta = U => U ? JSON.stringify([U.prot,
@@ -116,7 +116,7 @@ async function esegui({S, fonte, strategie, simboli, tfs, ordine, ora, onProg, v
   const K0 = BS.LAB_SOGLIE, gruppi = []; strategie.forEach(st => { const T = (BS.strategie.ELENCO[st] || {}).tfs;   // strategie con timeframe propri (Rimbalzo lungo: solo 1d)
     const L = T ? (tfs.filter(tf => T.includes(tf)).length ? tfs.filter(tf => T.includes(tf)) : [T[0]]) : tfs; L.forEach(tf => V.forEach(us => gruppi.push({st, tf, us}))); });
   const prec = new Map(((S.lab && S.lab.righe) || []).map(r => [r.strat + '|' + r.tf + '|' + r.sym + '|' + (r.variante || 'base'), r]));
-  const b0 = BS.config.nuovoBot(), costi = S.impostazioni.costi;
+  const b0 = BS.config.nuovoBot({usciteDiBase: true}), costi = S.impostazioni.costi;
   // 1) SCARICAMENTO: ogni coppia crypto × timeframe una volta sola; quelle fallite si riprovano dopo 15 s e dopo 65 s (oltre la pausa di 1 minuto di GeckoTerminal) (la rete del telefono va e viene)
   const coppie = []; new Set(gruppi.map(g => g.tf)).forEach(tf => simboli.forEach(sym => { if (!(String(sym).startsWith('sol:') && !BS.dex.GT_TF[tf])) coppie.push([sym, tf]); }));
   const conClaude = gruppi.some(g => g.st === 'claude');
@@ -216,7 +216,7 @@ function automatico(ctx) {
     if (r.label !== 'candidata' || S.bots.filter(x => x.lab && x.acceso).length >= LAB_MAX || !BS.strategie.ELENCO[r.strat]) return;
     const nb = BS.config.nuovoBot({strategia: r.strat, tf: r.tf, ordine: r.ordine, acceso: true, universo: 'mia'});
     nb.id = S.seq++; nb.nome = 'LAB · ' + BS.strategie.ELENCO[r.strat].nome.replace(/^🧭 /, '') + ' · ' + r.tf + (v !== 'base' ? ' · ' + (r.varNome || v) : ''); nb.modo = 'sim'; nb.accesoDa = ctx.ora(); nb.creato = ctx.ora();
-    if (r.uscite) nb.uscite = u.copia(r.uscite);   // il bot LAB esce come la variante giudicata
+    nb.uscite = u.copia(r.uscite || usciteDi('base'));   // il bot LAB esce come la variante giudicata (anche «di base»)
     const tutte = Object.values(BS.UNIVERSI).flatMap(x => x.lista).concat(S.bots.flatMap(b => b.universo.lista));
     nb.universo.lista = (r.crypto && r.crypto.length ? r.crypto : ['SOLUSDT']).map(sy => tutte.find(x => x.sym === sy) || {sym: sy, nome: u.nome(sy), mint: null, dec: null}).filter((x, i, a) => a.findIndex(y => y.sym === x.sym) === i);
     nb.lab = {strat: r.strat, tf: r.tf, variante: v, t: ctx.ora(), stato: 'in prova'};
@@ -231,7 +231,7 @@ function botDaRiga(S, r, ora) {
   const nb = BS.config.nuovoBot({strategia: r.strat, tf: r.tf, ordine: r.ordine, acceso: true, universo: 'mia', ora});
   nb.id = S.seq++; nb.modo = 'sim'; nb.accesoDa = ora; nb.creato = ora;
   nb.nome = '🤖 ' + E.nome.replace(/^🧭 /, '') + ' · ' + r.tf + (r.variante && r.variante !== 'base' ? ' · ' + (r.varNome || r.variante) : '');
-  if (r.uscite) nb.uscite = u.copia(r.uscite);
+  nb.uscite = u.copia(r.uscite || usciteDi('base'));   // le uscite della riga (anche «di base»: non quelle consigliate dalla strategia)
   const tutte = Object.values(BS.UNIVERSI).flatMap(x => x.lista).concat(S.bots.flatMap(b => b.universo.lista));
   // stesse crypto su cui il Lab ha giudicato la strategia (non solo le 3 migliori: sarebbe scegliere col senno di poi)
   // (Lab fatti prima della 2.3.43 non hanno la lista: uso Ecosistema Solana + Top 100, come il Lab di base)

@@ -46,7 +46,7 @@ BS.impostazioniBase = () => ({
     slippageMaxPct: 1, impattoMaxPct: 1, divergenzaMaxPct: 3, solCommissioniMax: 0.005, phantom: false}
 });
 
-function nuovoBot(o = {}) {
+function nuovoBotBase(o = {}) {
   const liv = BS.LIVELLI[o.livello || 'normale'], budget = u.num(o.budget) ? o.budget : 100;
   const strat = o.strategia || 'trend';
   return {
@@ -122,6 +122,13 @@ function controllaBot(b) {
 }
 // scadenza di un ordine limite: ore scelte (0 = mai), ma mai meno di una candela del timeframe (bot e Lab uguali)
 function scadenzaMs(O, tf) { const ore = O && O.scadenzaOre; return ore ? Math.max(ore * 3600e3, BS.TF[tf] || 0) : null; }
+// 🚪 uscite consigliate dalla strategia (solo per i bot NUOVI): Trend lento, Rotazione e Strategia di Claude lasciano correre il trend,
+// quindi nascono senza pareggio né trailing (escono con la loro regola, lo stop o l'obiettivo). Nel Lab su 1d «solo stop e obiettivo» era la migliore.
+function nuovoBot(o = {}) {
+  const b = nuovoBotBase(o), E = BS.strategie && BS.strategie.ELENCO[b.strategia], UC = E && E.usciteConsigliate;
+  if (UC && !o.usciteDiBase) { if (UC.pareggio === false) b.uscite.pareggio.attivo = false; if (UC.trailing === false) b.uscite.trailing.attivo = false; }
+  return b;
+}
 // timeframe accettati dalla strategia (🧠 Claude: solo 1d; 🐢📈 Trend lento: 4h e 1d); se il bot ne ha un altro lo porto sul primo accettato
 function tfAmmessi(strategia) { const E = BS.strategie && BS.strategie.ELENCO[strategia]; return E && E.tfs ? E.tfs.slice() : null; }
 function sistemaTf(b) { const T = tfAmmessi(b.strategia); if (!T || T.includes(b.tf)) return null; const da = b.tf; b.tf = T[0]; return da; }

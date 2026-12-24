@@ -94,11 +94,16 @@ const PROVE = [
     const E = ambiente({candele: {SOLUSDT: c}, prezzi: {SOLUSDT: 103}}), b = bot(E.S, {ordine: 'limite'});
     b.ultimaCandela.SOLUSDT = 1e15;
     b.ordini.push({id: 900, sym: 'SOLUSDT', nome: 'SOL', livello: 99.4, t0: 195 * H, scade: E.F.t + 10 * H, toccato: false, sig: {livelli: {tipo: 'atr', slK: 1.5, tpK: 3}}, atr: 1, tCandela: 194 * H, motivo: 'prova'});
-    await BS.motore.giro(E.ctx);
-    atteso(b.posizioni.length === 0 && b.ordini.length === 1 && b.ordini[0].toccato, 'non doveva comprare a 103');
+    E.F.prezzi.SOLUSDT = 99.9; await BS.motore.giro(E.ctx);   // toccato, prezzo sopra la tolleranza ma meno di 1 ATR sopra il limite: aspetta
+    atteso(b.posizioni.length === 0 && b.ordini.length === 1 && b.ordini[0].toccato, 'non doveva comprare a 99,90');
     E.F.prezzi.SOLUSDT = 99.5; await BS.motore.giro(E.ctx);
     atteso(b.posizioni.length === 1 && Math.abs(b.posizioni[0].entry - 99.5) < 1e-9, 'doveva comprare a 99,50 (dentro la tolleranza 0,2%)');
-    return 'a 103 aspetta, a 99,50 compra';
+    // toccato e poi risalito di oltre 1 ATR sopra il limite (103 > 99,4 + 1): ordine annullato come «scappato», posto libero
+    const E2 = ambiente({candele: {SOLUSDT: c}, prezzi: {SOLUSDT: 103}}), b2 = bot(E2.S, {ordine: 'limite'}); b2.ultimaCandela.SOLUSDT = 1e15;
+    b2.ordini.push({id: 901, sym: 'SOLUSDT', nome: 'SOL', livello: 99.4, t0: 195 * H, scade: E2.F.t + 10 * H, toccato: false, sig: {livelli: {tipo: 'atr', slK: 1.5, tpK: 3}}, atr: 1, tCandela: 194 * H, motivo: 'prova'});
+    await BS.motore.giro(E2.ctx);
+    atteso(b2.posizioni.length === 0 && b2.ordini.length === 0 && E2.S.log.some(l => /scappato.*limite toccato/.test(l.testo)), 'toccato e scappato: doveva annullare');
+    return 'a 99,90 aspetta, a 99,50 compra · toccato e scappato di 1 ATR: annullato';
   }},
   {nome: 'Limite: le candele PRIMA dell\'ordine non contano', async fn() {
     const c = piatte(200); c[190] = Object.assign({}, c[190], {l: 98});   // minimo vecchio sotto il limite

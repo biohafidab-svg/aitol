@@ -380,16 +380,20 @@ P.push(
   {nome: '🛡 Gestione smart: importo dal rischio, taglio con BTC in ribasso, freno del giorno, crypto simili, contatori', async fn() {
     const H = 3600e3, D = 864e5, c = BS.prove.piatte(300, 100);
     const {S, ctx} = BS.prove.ambiente({candele: {AUSDT: c}, prezzi: {AUSDT: 100}}), b = BS.prove.bot(S, {strategia: 'trend', tf: '1h'});
-    b.smart.attivo = true; b.soldi.budget = 1000; b.soldi.posMax = 3; b.uscite.stop.modo = 'strategia';
+    b.smart.attivo = true; b.soldi.budget = 1000; b.soldi.posMax = 3; b.soldi.importo = 1000; b.uscite.stop.modo = 'strategia';   // importo alto: qui si prova il calcolo dal rischio
     const d = {sym: 'AUSDT', nome: 'A', tf: '1h', sig: {livelli: {tipo: 'prezzo', stop: 95, obiettivo: 110}}, atr: 2, tCandela: 0, motivo: 'prova'};
     await BS.motore.compra(ctx, b, d, 100);
     atteso(b.posizioni.length === 1 && Math.abs(b.posizioni[0].costo - 200) < 0.01, 'rischio 1% con stop −5% doveva dare 200 $, ottenuto ' + (b.posizioni[0] || {}).costo);
     atteso(b.sc && b.sc.comprati === 1, 'contatore comprati');
     // ribasso: metà
-    const b2 = BS.prove.bot(S, {strategia: 'trend', tf: '1h'}); b2.smart.attivo = true; b2.soldi.budget = 1000; b2.soldi.posMax = 3; S.mercato.btcRibasso = true;
+    const b2 = BS.prove.bot(S, {strategia: 'trend', tf: '1h'}); b2.smart.attivo = true; b2.soldi.budget = 1000; b2.soldi.posMax = 3; b2.soldi.importo = 1000; S.mercato.btcRibasso = true;
     S.prezzi = {}; await BS.motore.compra(ctx, b2, Object.assign({}, d, {sym: 'BUSDT', nome: 'B'}), 100);
     atteso(b2.posizioni.length === 1 && Math.abs(b2.posizioni[0].costo - 100) < 0.01 && b2.sc.ridotti === 1, 'con BTC in ribasso doveva comprare 100 $, ottenuto ' + (b2.posizioni[0] || {}).costo);
     S.mercato.btcRibasso = false;
+    // con l'importo fisso del bot più basso, la smart non lo supera mai (può solo ridurre)
+    const bI = BS.prove.bot(S, {strategia: 'trend', tf: '1h'}); bI.smart.attivo = true; bI.soldi.budget = 1000; bI.soldi.posMax = 3; bI.soldi.importo = 10;
+    S.prezzi = {}; await BS.motore.compra(ctx, bI, Object.assign({}, d, {sym: 'ZUSDT', nome: 'Z'}), 100);
+    atteso(bI.posizioni.length === 1 && Math.abs(bI.posizioni[0].costo - 10) < 0.01, 'importo 10 $: la smart non deve comprare di più, ottenuto ' + (bI.posizioni[0] || {}).costo);
     // freno del giorno
     b.giorno = new Date(ctx.ora()).toLocaleDateString('it-IT'); b.pnlGiorno = -60;
     atteso(/freno del giorno/.test(BS.motore.frenoGiorno(ctx, b)), 'freno del giorno non scattato a −6%');
@@ -398,7 +402,7 @@ P.push(
     const z = Array.from({length: 31}, (_, i) => ({t: i * D, c: 100 + Math.sin(i) * 5 + i})), w = z.map(k => ({t: k.t, c: k.c * 2})), x = z.map((k, i) => ({t: k.t, c: 100 + Math.cos(i * 2.3) * 5}));
     atteso(BS.motore.correlazione(z, w) > 0.99 && Math.abs(BS.motore.correlazione(z, x)) < 0.8, 'correlazione sbagliata');
     // impatto: liquidità bassa
-    const b3 = BS.prove.bot(S, {strategia: 'trend', tf: '1h'}); b3.smart.attivo = true; b3.soldi.budget = 1000; b3.soldi.posMax = 3;
+    const b3 = BS.prove.bot(S, {strategia: 'trend', tf: '1h'}); b3.smart.attivo = true; b3.soldi.budget = 1000; b3.soldi.posMax = 3; b3.soldi.importo = 1000;
     await BS.motore.compra(ctx, b3, Object.assign({}, d, {sym: 'CUSDT', nome: 'C', liq: 5000}), 100);
     atteso(b3.posizioni.length === 0 && b3.sc.saltati['liquidità'] === 1, 'con liquidità 5.000 $ doveva saltare');
     return 'importo 200 $ · ribasso 100 $ · freno · correlazione · liquidità';
@@ -785,8 +789,8 @@ P.push(
     const A1 = BS.ind.analyze(giu); let usc = null; for (let i = 120; i < giu.length && !usc; i++) usc = BS.strategie.esci('tartarugaTrend', BS.strategie.vista(A1, giu, i), P);
     atteso(/minimo di 10/.test(usc || ''), 'trend lento: uscita sotto il minimo di 10 mancante');
     // rotazione nel bot: tiene le più salite, tutte valutate anche con il tempo del giro finito, tenuta 7 giorni
-    const sale = (r) => Array.from({length: 120}, (_, k) => { const px = 100 * Math.pow(1 + r, k); return {t: k * D, o: px, h: px * 1.01, l: px * 0.99, c: px, v: 100, ct: k * D + D - 1}; });
-    const {S, ctx} = BS.prove.ambiente({candele: {AUSDT: sale(0.002), BUSDT: sale(0.01), CUSDT: sale(0.006)}, prezzi: {AUSDT: 100 * Math.pow(1.002, 119), BUSDT: 100 * Math.pow(1.01, 119), CUSDT: 100 * Math.pow(1.006, 119)}, t: 120 * D + 5000});
+    const sale = (r) => Array.from({length: 220}, (_, k) => { const px = 100 * Math.pow(1 + r, k); return {t: k * D, o: px, h: px * 1.01, l: px * 0.99, c: px, v: 100, ct: k * D + D - 1}; });
+    const {S, ctx} = BS.prove.ambiente({candele: {AUSDT: sale(0.002), BUSDT: sale(0.01), CUSDT: sale(0.006)}, prezzi: {AUSDT: 100 * Math.pow(1.002, 219), BUSDT: 100 * Math.pow(1.01, 219), CUSDT: 100 * Math.pow(1.006, 219)}, t: 220 * D + 5000});   // 220 giorni: su 1d servono almeno 200 candele
     const b = BS.prove.bot(S, {strategia: 'rotazione', tf: '1d', lista: ['AUSDT', 'BUSDT', 'CUSDT']}); b.soldi.posMax = 1; b.uscite.regola = true; ctx.budgetSegnaliMs = -1;
     await BS.motore.giro(ctx);
     atteso(b.posizioni.length === 1 && b.posizioni[0].sym === 'BUSDT' && b.posizioni[0].maxCandele === 7, 'rotazione: doveva comprare la più salita (B) con tenuta 7: ' + JSON.stringify(b.posizioni.map(p => [p.sym, p.maxCandele])));
@@ -1098,6 +1102,91 @@ P.push(
     await BS.lab.esegui({S, fonte, strategie: ['trend'], simboli: ['SOLUSDT'], tfs: ['1h'], varianti: [{id: 'base'}], ora: () => 2000, pause: [0, 0]});
     atteso(!S.lab.righe.some(r => r.variante === 'bot:' + b1.id) && S.lab.righe.some(r => r.variante === 'soloStopObiettivo') && S.lab.righe.length === 2, 'la vecchia riga «uscite di Bot 1» (= base) doveva sparire: ' + S.lab.righe.map(r => r.variante).join(','));
     return 'doppione tolto · altre righe conservate';
+  }},
+  {nome: '🎯 Trailing e pareggio dal vivo: niente uscite «fantasma» col minimo di una candela venuto PRIMA del rialzo; uscita vera quando il prezzo scende dopo', async fn() {
+    const H = 3600e3, T1 = 1000 * H, c = [];
+    for (let i = 900; i < 1000; i++) c.push({t: i * H, o: 100, h: 100.3, l: 99.7, c: 100, v: 1, ct: (i + 1) * H - 1});
+    const S = BS.stato.nuovoStato(0); S.impostazioni.costi = {feePct: 0, slipPct: 0, prioUsd: 0}; S.impostazioni.pausaBtc.attiva = false;
+    const b = BS.prove.bot(S, {nome: 'T', tf: '1h'}); b.uscite = BS.lab.usciteDi('base'); b.uscite.regola = false; b.uscite.scadenzaCandele = 0;
+    b.uscite.pareggio.attivaAtr = 1; b.uscite.trailing.attivaAtr = 2; b.uscite.trailing.distAtr = 1.5;
+    b.posizioni.push({id: 77, sym: 'SOLUSDT', nome: 'SOL', tf: '1h', strategia: 'trend', qty: 1, entry: 100, costo: 100, t: T1 - H / 2, tCandela: T1 - 2 * H, lastCandleT: 0, stop: 98, stop0: 98, obiettivo: 110, high: 100, candele: 0, atr0: 1, costoPct: 0.4});
+    const F = {t: T1 + 60e3, p: 101.2}, ctx = BS.creaCtx({S, fonte: {ora: () => F.t, candele: async () => c.filter(k => k.ct < F.t), prezzi: async () => ({SOLUSDT: F.p}), btc24h: async () => 0}});
+    const pos = b.posizioni[0];
+    (S.ultimoGiro = F.t - 20e3, await BS.motore.giro(ctx));   // il prezzo sale a 101,2 durante la candela: lo stop va a pareggio (100,45)
+    atteso(pos.pareggioFatto && Math.abs(pos.stop - 100.45) < 1e-9 && pos.stopK === 98 && pos.stopKt === T1, 'pareggio dal vivo: ' + JSON.stringify([pos.stop, pos.stopK, pos.stopKt]));
+    c.push({t: T1, o: 100, h: 101.3, l: 99.5, c: 101, v: 1, ct: T1 + H - 1});   // la candela si chiude: il minimo 99,5 era PRIMA del rialzo
+    F.t = T1 + H + 10e3; F.p = 101; (S.ultimoGiro = F.t - 20e3, await BS.motore.giro(ctx));
+    atteso(b.posizioni.length === 1, 'uscita fantasma: ha venduto col minimo venuto prima del pareggio · ' + S.log.map(l => l.testo).join(' | '));
+    atteso(pos.stopK === pos.stop && pos.stopKm === 'pareggio', 'stop di inizio candela aggiornato');
+    // il prezzo sale fino a +3 ATR: trailing attivo (stop = massimo − 1,5 ATR)
+    F.t = T1 + H + 600e3; F.p = 103; (S.ultimoGiro = F.t - 20e3, await BS.motore.giro(ctx));
+    atteso(pos.trailingAttivo && Math.abs(pos.stop - 101.5) < 1e-9, 'trailing: stop ' + pos.stop);
+    // la candela successiva scende sotto lo stop di inizio candela (pareggio 100,45): esce, e il motivo è quello di inizio candela
+    c.push({t: T1 + H, o: 101, h: 103.1, l: 100.2, c: 100.5, v: 1, ct: T1 + 2 * H - 1});
+    F.t = T1 + 2 * H + 10e3; F.p = 100.5; (S.ultimoGiro = F.t - 20e3, await BS.motore.giro(ctx));
+    atteso(b.posizioni.length === 0 && S.log.some(l => /venduto SOL/.test(l.testo) && /pareggio/.test(l.testo)), 'doveva uscire a pareggio: ' + S.log.map(l => l.testo).join(' | '));
+    // stessa cosa ma prezzo dal vivo sotto lo stop del trailing: esce subito come trailing
+    const b2 = BS.prove.bot(S, {nome: 'T2', tf: '1h'}); b2.uscite = BS.u.copia(b.uscite);
+    b2.posizioni.push({id: 78, sym: 'SOLUSDT', nome: 'SOL', tf: '1h', strategia: 'trend', qty: 1, entry: 100, costo: 100, t: F.t, tCandela: T1, lastCandleT: 0, stop: 98, stop0: 98, obiettivo: 110, high: 100, candele: 0, atr0: 1, costoPct: 0.4});
+    F.p = 103; F.t += 20e3; (S.ultimoGiro = F.t - 20e3, await BS.motore.giro(ctx)); atteso(b2.posizioni[0].trailingAttivo, 'trailing b2');
+    F.p = 101.4; F.t += 20e3; (S.ultimoGiro = F.t - 20e3, await BS.motore.giro(ctx));
+    atteso(b2.posizioni.length === 0 && S.log.some(l => /T2|venduto SOL/.test(l.testo) && /trailing/.test(l.testo)), 'il trailing dal vivo doveva vendere sotto 101,5');
+    return 'nessuna uscita fantasma · pareggio e trailing dal vivo · uscita vera nella candela dopo';
+  }},
+  {nome: '⏸ ₿ pausa stabile: si accende a −3%, finisce sopra −2,5%, una riga quando si accende e una quando finisce; senza dato resta com\'era', async fn() {
+    const {S, ctx, F} = BS.prove.ambiente({candele: {SOLUSDT: BS.prove.serie(300, 3)}, prezzi: {SOLUSDT: 100}, btc: -3.3});
+    BS.prove.bot(S, {nome: 'a', tf: '1h'});
+    const giro = async v => { F.btc = v; ctx.fonte.btc24h = async () => { if (v === null) throw new Error('rete'); return v; }; await BS.motore.giro(ctx); return S.mercato.pausa; };
+    atteso(await giro(-3.3), 'doveva accendersi a −3,3%');
+    atteso(await giro(-4.1) && await giro(-2.8), 'a −2,8% deve restare accesa (finisce sopra −2,5%)');
+    atteso(await giro(null), 'senza il dato di BTC deve restare com\'era');
+    atteso(!(await giro(-2.4)), 'a −2,4% deve finire');
+    atteso(!(await giro(-2.9)), 'spenta: a −2,9% non si riaccende (serve −3%)');
+    const righe = S.log.filter(l => /₿ pausa|pausa BTC finita/.test(l.testo));
+    atteso(righe.length === 2, 'dovevano esserci 2 righe (accesa, finita): ' + righe.map(l => l.testo).join(' | '));
+    return 'accesa −3,3 · resta a −4,1 −2,8 e senza dato · finisce −2,4 · 2 righe';
+  }},
+  {nome: '🧭 Opportunista: usa ogni strategia solo sui timeframe che accetta (Trend lento non su 15m/1h)', async fn() {
+    const E = BS.strategie.ELENCO, spia = {}, orig = {}, P = BS.strategie.parametri('opportunista');
+    for (const id of Object.keys(E)) if (id !== 'opportunista') { orig[id] = E[id].segnale; E[id].segnale = function (A, K) { spia[id] = (spia[id] || 0) + 1; return orig[id].call(this, A, K); }; }
+    const prova = c => { const A0 = BS.ind.analyze(c); Object.keys(spia).forEach(k => delete spia[k]); for (let i = 100; i < c.length - 1; i += 3) BS.strategie.segnale('opportunista', BS.strategie.vista(A0, c, i), P); return Object.assign({}, spia); };
+    let s1, s2;
+    try {
+      const c = BS.prove.serie(400, 11); s1 = prova(c);
+      const D = 864e5; s2 = prova(c.map((k, i) => Object.assign({}, k, {t: i * D, ct: i * D + D - 1})));
+    } finally { for (const id in orig) E[id].segnale = orig[id]; }
+    atteso(Object.keys(s1).length > 0, 'su 1h doveva provare qualche strategia');
+    atteso(!s1.tartarugaTrend && !s1.claude && !s1.crollo, 'su 1h non deve usare Trend lento, Claude o Crollo: ' + JSON.stringify(s1));
+    atteso(Object.keys(s2).length > 0, 'su 1d doveva provare qualche strategia: ' + JSON.stringify(s2));
+    return 'su 1h: ' + Object.keys(s1).join(', ') + ' · su 1d: ' + Object.keys(s2).join(', ');
+  }},
+  {nome: '🚪 Uscite consigliate: Trend lento, Rotazione e Claude nascono senza pareggio né trailing; le altre come prima; il Lab «di base» non cambia', async fn() {
+    const t = BS.config.nuovoBot({strategia: 'tartarugaTrend', tf: '1d'}), r = BS.config.nuovoBot({strategia: 'rotazione', tf: '1d'}), c = BS.config.nuovoBot({strategia: 'claude', tf: '1d'}), n = BS.config.nuovoBot({strategia: 'trend'});
+    atteso([t, r, c].every(b => !b.uscite.pareggio.attivo && !b.uscite.trailing.attivo && b.uscite.regola), 'uscite consigliate non applicate');
+    atteso(n.uscite.pareggio.attivo && n.uscite.trailing.attivo, 'il Trend deve restare con pareggio e trailing');
+    atteso(BS.lab.usciteDi('base').pareggio.attivo && BS.lab.varianteDi(t.uscite) === 'soloStopObiettivo', 'Lab: base invariata, il bot nuovo del Trend lento = «solo stop e obiettivo»');
+    const {S} = BS.prove.ambiente({}); S.lab = {righe: [], lista: ['SOLUSDT']};
+    const nb = BS.lab.botDaRiga(S, {strat: 'tartarugaTrend', tf: '1d', variante: 'base', label: 'debole'}, 1);
+    atteso(nb.uscite.pareggio.attivo, 'il bot dalla riga «uscite di base» deve avere le uscite di base, non quelle consigliate');
+    return 'Trend lento · Rotazione · Claude: senza pareggio/trailing · Trend: come prima · Lab coerente';
+  }},
+  {nome: '🕰 Su 1d niente acquisti su crypto con meno di 200 candele (come il Lab); su 1h nessun limite nuovo', async fn() {
+    const D = 864e5, corta = Array.from({length: 150}, (_, k) => { const px = 100 * Math.pow(1.01, k); return {t: k * D, o: px, h: px * 1.01, l: px * 0.99, c: px, v: 100, ct: k * D + D - 1}; });
+    const {S, ctx} = BS.prove.ambiente({candele: {NUOVAUSDT: corta}, prezzi: {NUOVAUSDT: corta[149].c}, t: 150 * D + 5000});
+    const b = BS.prove.bot(S, {strategia: 'tartarugaTrend', tf: '1d', lista: ['NUOVAUSDT']});
+    const s0 = BS.strategie.segnale; let chiesto = 0; BS.strategie.segnale = () => { chiesto++; return {score: 1, livelli: {tipo: 'atr', slK: 1.5, tpK: 3}, motivo: 'prova'}; };
+    try { await BS.motore.giro(ctx); } finally { BS.strategie.segnale = s0; }
+    atteso(!b.posizioni.length && !chiesto && S.log.some(l => /storia troppo corta su 1d \(150 candele/.test(l.testo)), 'doveva saltare la crypto con 150 giorni: ' + S.log.map(l => l.testo).join(' | '));
+    return '150 giorni su 1d: saltata con una riga nel log';
+  }},
+  {nome: '📌 Ordine limite toccato e in attesa: una riga sola nel log, non una per giro', async fn() {
+    const H = 3600e3, c = BS.prove.piatte(200); c[199] = Object.assign({}, c[199], {l: 99.0});
+    const E = BS.prove.ambiente({candele: {SOLUSDT: c}, prezzi: {SOLUSDT: 99.8}}), b = BS.prove.bot(E.S, {ordine: 'limite'}); b.ultimaCandela.SOLUSDT = 1e15;
+    b.ordini.push({id: 902, sym: 'SOLUSDT', nome: 'SOL', livello: 99.4, t0: 195 * H, scade: E.F.t + 10 * H, toccato: false, sig: {livelli: {tipo: 'atr', slK: 1.5, tpK: 3}}, atr: 1, tCandela: 194 * H, motivo: 'prova'});
+    for (const p of [99.8, 99.9, 99.85, 99.95]) { E.F.prezzi.SOLUSDT = p; await BS.motore.giro(E.ctx); }
+    const n = E.S.log.filter(l => /toccato, ma il prezzo/.test(l.testo)).length;
+    atteso(n === 1 && b.ordini.length === 1, 'righe «toccato, aspetto»: ' + n);
+    return '4 giri in attesa → 1 riga';
   }}
 );
 })(globalThis.BS = globalThis.BS || {});
