@@ -93,7 +93,7 @@ function creaGecko({fetchFn = (...a) => globalThis.fetch(...a), ora = Date.now} 
 const binanceDi = mint => { const m = (BS.dex.MAPPA || {})[mint]; return m && m.s ? m.s : null; };
 function creaFonte({binance, gecko, jup}) {
   return {
-    ora: binance.ora, sincOra: binance.sincOra, offset: binance.offset, btc24h: binance.btc24h, elencoSimboli: binance.elencoSimboli,
+    ora: binance.ora, sincOra: binance.sincOra, offset: binance.offset, btc24h: binance.btc24h, variazioni24h: binance.variazioni24h, elencoSimboli: binance.elencoSimboli,
     // la rete c'è se risponde Binance oppure Jupiter
     async ping() { return Promise.any([binance.ping(), jup.prezzi([BS.reale.SOL || 'So11111111111111111111111111111111111111112'])]).then(() => true); },
     // token Solana con coppia Binance → candele Binance; gli altri (nuove nate) → GeckoTerminal

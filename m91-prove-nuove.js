@@ -1187,6 +1187,46 @@ P.push(
     const n = E.S.log.filter(l => /toccato, ma il prezzo/.test(l.testo)).length;
     atteso(n === 1 && b.ordini.length === 1, 'righe «toccato, aspetto»: ' + n);
     return '4 giri in attesa → 1 riga';
+  }},
+  {nome: '🔓 Posizione al sicuro (stop sopra l\'ingresso) non occupa il posto; mai oltre il doppio delle posizioni massime', async fn() {
+    const c = BS.prove.piatte(300, 100), {S, ctx} = BS.prove.ambiente({candele: {AUSDT: c}, prezzi: {AUSDT: 100}}), b = BS.prove.bot(S, {strategia: 'trend', tf: '1h'});
+    b.soldi.posMax = 1; b.soldi.budget = 1000; b.soldi.importo = 10; b.soldi.frenoUsd = 1e6;
+    const z = {id: 99, sym: 'ZUSDT', nome: 'Z', qty: 1, costo: 10, entry: 10, stop: 9, obiettivo: 12, high: 10, t: 0, candele: 0, tf: '1h'}; b.posizioni.push(z);
+    const d = {sym: 'AUSDT', nome: 'A', tf: '1h', sig: {livelli: {tipo: 'prezzo', stop: 95, obiettivo: 110}}, atr: 2, tCandela: 0, motivo: 'prova'};
+    await BS.motore.compra(ctx, b, d, 100);
+    atteso(b.posizioni.length === 1, 'con lo stop sotto l\'ingresso la posizione occupa il posto');
+    z.stop = 10.05; await BS.motore.compra(ctx, b, d, 100);
+    atteso(b.posizioni.length === 2 && BS.motore.occupati(b) === 1, 'al sicuro: doveva comprare A');
+    const w = Object.assign({}, z, {id: 98, sym: 'WUSDT', nome: 'W'}); b.posizioni.push(w); b.posizioni[1].stop = b.posizioni[1].entry * 1.01;   // 3 aperte, tutte al sicuro: oltre il doppio di 1
+    await BS.motore.compra(ctx, Object.assign(b, {}), Object.assign({}, d, {sym: 'BUSDT', nome: 'B'}), 100);
+    atteso(b.posizioni.length === 3 && S.log.some(l => /posizioni massime \(1 \+ \d al sicuro\)/.test(l.testo)), 'tetto del doppio non rispettato: ' + b.posizioni.length);
+    return 'al sicuro non conta · tetto 2× posizioni massime';
+  }},
+  {nome: '₿ Filtro BTC spento per un bot: in pausa compra e niente taglio con BTC in ribasso; gli altri restano fermi', async fn() {
+    const {S, ctx} = BS.prove.ambiente({candele: {SOLUSDT: BS.prove.serie(300, 3)}, prezzi: {SOLUSDT: 100}, btc: -4});
+    const off = BS.prove.bot(S, {nome: 'off', tf: '1h'}), on = BS.prove.bot(S, {nome: 'on', tf: '1h'}); off.filtroBtc = false;
+    S.mercato.btcRibassoLento = true; S.mercato.btcRibassoRapido = true;
+    atteso(BS.motore.ribassoDi(off, S) === false && BS.motore.ribassoDi(on, S) === true, 'ribasso per bot');
+    atteso(BS.config.nuovoBot().filtroBtc === true, 'il filtro deve nascere acceso');
+    await BS.motore.giro(ctx);
+    atteso(!off.blocco && /₿ pausa/.test(on.blocco || ''), 'pausa: ' + JSON.stringify([off.blocco, on.blocco]));
+    return 'filtro spento: niente pausa né taglio · acceso: in pausa';
+  }},
+  {nome: '🔎 Occasioni: crypto salite nel giorno con il perché (comprata, motivi, nessun segnale) e le più salite fuori dalle liste', async fn() {
+    const D = 864e5, {S, ctx, F} = BS.prove.ambiente({prezzi: {AUSDT: 100, BUSDT: 10, CUSDT: 5}});
+    F.t = 10 * D + 3600e3; const b = BS.prove.bot(S, {nome: 'x', tf: '1h', lista: ['AUSDT', 'BUSDT', 'CUSDT']});
+    const fonte = {variazioni24h: async () => [{nome: 'COW', sym: 'COWUSDT', pct: 26, volUsd: 9e6}, {nome: 'A', sym: 'AUSDT', pct: 9, volUsd: 9e6}, {nome: 'PICCOLA', sym: 'PICCOLAUSDT', pct: 40, volUsd: 1e5}]};
+    await BS.diagnosi.occGiro(S, {AUSDT: 100, BUSDT: 10, CUSDT: 5}, F.t, fonte);
+    BS.diagnosi.occasione(S, 'AUSDT', 'posizioni massime', F.t); BS.diagnosi.occasione(S, 'AUSDT', 'posizioni massime', F.t); BS.diagnosi.occComprata(S, 'BUSDT', F.t);
+    await BS.diagnosi.occGiro(S, {AUSDT: 109, BUSDT: 10.6, CUSDT: 5.4}, F.t + 3600e3, fonte);
+    const oggi = BS.diagnosi.occRapporto(S).oggi; atteso(oggi.salite.length === 3, 'oggi: ' + JSON.stringify(oggi));
+    await BS.diagnosi.occGiro(S, {AUSDT: 108, BUSDT: 10, CUSDT: 5}, 11 * D + 60e3, fonte);
+    const g = S.occGiorni[0], A = g.salite.find(x => x.crypto === 'A'), B = g.salite.find(x => x.crypto === 'B'), C = g.salite.find(x => x.crypto === 'C');
+    atteso(A && A.perche === 'posizioni massime 2' && Math.round(A.chiusuraPct) === 9, 'A: ' + JSON.stringify(A));
+    atteso(B && /comprata 1/.test(B.perche) && C && C.perche === 'nessun segnale delle strategie', 'B/C: ' + JSON.stringify(g.salite));
+    atteso(g.fuoriDalleListe && g.fuoriDalleListe.length === 1 && /^COW/.test(g.fuoriDalleListe[0]), 'fuori dalle liste: ' + JSON.stringify(g.fuoriDalleListe));
+    atteso(JSON.parse(BS.diagnosi.crea(S)).occasioni.giorni.length === 1, 'occasioni nella diagnosi');
+    return 'A: posizioni massime · B: comprata · C: nessun segnale · COW fuori dalle liste';
   }}
 );
 })(globalThis.BS = globalThis.BS || {});

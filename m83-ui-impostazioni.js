@@ -107,6 +107,7 @@ const GLOSSARIO = `- **leggimi** (dentro la diagnosi): spiegazione breve dei cam
 - **pacchetti**: griglie di bot in simulazione (token × strategia) per confrontare le strategie dal vivo nello stesso periodo.
 - **bots**: impostazioni e stato dei bot (uscite: pareggio, trailing, scadenza; profilo = animale).
 - **mercato / cronologia**: regime di BTC (ribasso lento = sotto la media 200 giorni in discesa; rapido = sotto la media 50 giorni).
+- **occasioni**: per ogni giorno (UTC) le crypto delle liste salite ≥ +3% (o con massimo ≥ +5%) e perché non sono state comprate (motivi con quante volte, «nessun segnale delle strategie», blocchi dei bot); fuoriDalleListe = le più salite su Binance che nessun bot guarda.
 - **segnaliScartati / ordiniLimite / costiVeri**: segnali saltati per motivo, ordini limite (eseguiti, scaduti, scappati) e costi veri misurati.
 - **log**: righe [data, bot, tipo, testo] degli ultimi eventi.`;
 // scelta di un file di backup (usata anche dalla procedura guidata quando lo stato è vuoto)

@@ -58,6 +58,7 @@ function nuovoBotBase(o = {}) {
     profilo: null,   // 🐾 profilo a manopole / 🦎 camaleonte (m35)   // 🌊 Rimbalzo lungo: orizzonte in giorni
     // 🛡 GESTIONE SMART (un interruttore): 0 = quella regola spenta
     smart: {attivo: false, rischioPct: 1, mercatoPct: 50, gruppoMax: 2, frenoGiornoPct: 5, impattoPct: 1},
+    filtroBtc: true,   // ₿ filtro BTC (pausa se BTC crolla + importo ridotto con BTC in ribasso): si può spegnere per singolo bot
     regimeBtc: 'rapido',   // BTC in ribasso: ⚡ rapida (finisce dopo 3 chiusure sopra la media 50 giorni) o 🐢 lenta (solo media 200 giorni)
     universo: {tipo: o.universo || 'eco', lista: u.copia((BS.UNIVERSI[o.universo || 'eco'] || BS.UNIVERSI.eco).lista)},
     soldi: {budget, importoModo: 'fisso', importo: liv.importo, rischioPct: 1, posMax: liv.posMax, frenoUsd: u.r6(budget * liv.frenoPct / 100), vendiAlFreno: false, livello: o.livello || 'normale'},

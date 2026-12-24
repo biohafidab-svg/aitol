@@ -61,6 +61,13 @@ function creaFonteBinance({fetchFn = (typeof fetch !== 'undefined' ? fetch.bind(
     if (!isFinite(v)) throw new Error('variazione BTC non disponibile');
     btc = {t: oraLocale(), v}; return v;
   }
+  // 📈 variazione 24h di tutte le coppie USDT (una volta al giorno, per la diagnosi «occasioni»): versione MINI, più leggera
+  async function variazioni24h() {
+    const j = await bget('/api/v3/ticker/24hr?type=MINI');
+    return (Array.isArray(j) ? j : []).filter(x => typeof x.symbol === 'string' && x.symbol.endsWith('USDT') && +x.openPrice > 0 && +x.lastPrice > 0)
+      .map(x => ({sym: x.symbol, nome: x.symbol.slice(0, -4), pct: (+x.lastPrice / +x.openPrice - 1) * 100, volUsd: +x.quoteVolume || 0}))
+      .filter(x => /^[A-Z0-9]{2,12}$/.test(x.nome) && !STABILI.has(x.nome));
+  }
   // elenco delle coppie USDT di Binance per "aggiungi crypto" (in cache 24 h)
   async function elencoSimboli() {
     if (simboliOk && oraLocale() - simboliOk.t < 86400e3) return simboliOk.lista;
@@ -82,7 +89,7 @@ function creaFonteBinance({fetchFn = (typeof fetch !== 'undefined' ? fetch.bind(
   }
   // prova veloce della rete (6 s): risponde Binance?
   async function ping() { const r = await fetchFn(BASI[base] + '/api/v3/ping', {signal: BS.u.segnale(6000), cache: 'no-store'}); if (!r.ok) throw new Error('HTTP ' + r.status); return true; }
-  return {ora, sincOra, candele, storia, prezzi, btc24h, elencoSimboli, ping, offset: () => offset};
+  return {ora, sincOra, candele, storia, prezzi, btc24h, variazioni24h, elencoSimboli, ping, offset: () => offset};
 }
 BS.dati = {creaFonteBinance};
 })(globalThis.BS = globalThis.BS || {});

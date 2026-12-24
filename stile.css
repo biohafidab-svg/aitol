@@ -58,6 +58,8 @@ button:focus,button:focus-visible,[data-az]:focus{outline:none}
 .bs-tags{display:flex;gap:4px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
 .bs-tag{font-size:9px;letter-spacing:.4px;border:1px solid #4a3a12;border-radius:999px;padding:0 6px;color:var(--warn)}
 .bs-tag.bs-man{border-color:var(--line);color:var(--mut)}
+.bs-tag.bs-btc.on{color:#f7b733;border-color:#6b4d10;text-shadow:0 0 6px #f7931a;animation:bsLed 1.6s ease-in-out infinite}
+.bs-tag.bs-btc.off{color:#5a5a5a;border-color:#2a2a2a;opacity:.55}
 .bs-tag.bs-re{color:var(--real);border-color:#1f3f6e;text-shadow:0 0 6px #1e90ff}
 .bs-stato{font-size:13px;grid-column:1/-1}
 .bs-attivo{font-size:11px;color:var(--mut);grid-column:1/-1}

@@ -81,7 +81,7 @@ function impostazioniBot(b) {
     UI.bloccato(b, '<div style="font-size:12px">posizioni max ' + S.posMax + ' · importo dal rischio ' + String((b.smart || {}).rischioPct).replace('.', ',') + '% (max ' + u.usd(Math.min(S.budget / Math.max(1, S.posMax), S.importoModo === 'fisso' && S.importo > 0 ? S.importo : Infinity)) + ' per operazione)</div>');
   const soldi = () => lockP ? soldiLock() : UI.seg('', S.livello, Object.keys(BS.LIVELLI).map(k => [k, BS.LIVELLI[k].icona + ' ' + BS.LIVELLI[k].nome]), 'livello', ' data-bot="' + id + '"') +
     '<div class="bs-f">' + UI.campo('budget $', B('soldi.budget'), S.budget, {tipo: 'num', aiuto: 'Soldi massimi che questo bot può impegnare. I guadagni non aumentano l\'esposizione; le perdite la riducono.'}) +
-    UI.campo('posizioni max', B('soldi.posMax'), S.posMax, {tipo: 'int', aiuto: 'Posizioni aperte + ordini limite in attesa.'}) + '</div>' +
+    UI.campo('posizioni max', B('soldi.posMax'), S.posMax, {tipo: 'int', aiuto: 'Posizioni aperte + ordini limite in attesa. Una posizione già al sicuro (stop salito sopra il prezzo di ingresso con pareggio o trailing) non rischia più soldi e non occupa il posto: così in un rialzo il bot può prendere nuovi segnali. In tutto mai oltre il doppio di questo numero, e sempre dentro il budget.'}) + '</div>' +
     UI.seg(B('soldi.importoModo'), S.importoModo, [['fisso', 'importo fisso'], ['rischio', 'in base al rischio %']]) +
     '<div class="bs-f">' + (S.importoModo === 'fisso' ? UI.campo('per operazione $', B('soldi.importo'), S.importo, {tipo: 'num'})
       : UI.campo('rischio per operazione %', B('soldi.rischioPct'), S.rischioPct, {tipo: 'num', aiuto: 'Quanto del budget accetti di perdere se scatta lo stop. L\'importo si calcola dalla distanza dello stop: stop vicino = importo più grande.'})) +
@@ -89,6 +89,7 @@ function impostazioniBot(b) {
     UI.ck('al freno vendi tutto', B('soldi.vendiAlFreno'), S.vendiAlFreno, 'Se acceso, quando scatta il freno vende anche le posizioni aperte.');
   const Sm = b.smart || {};
   const RB = BS.app.S.mercato || {}, rbTxt = v => v === undefined ? '' : v ? ' 🐻' : ' 🐂';
+  const filtro = () => UI.ck('₿ filtro BTC', B('filtroBtc'), b.filtroBtc !== false, 'Acceso (consigliato): se BTC scende del ' + BS.app.S.impostazioni.pausaBtc.sogliaPct + '% in 24 ore questo bot non compra (₿ pausa), e con BTC in ribasso compra meno (taglio smart, profili, Rimbalzo lungo). Spento: questo bot ignora BTC e compra come sempre. Le uscite non cambiano mai. Sulla card: ₿ ON lampeggia, ₿ OFF spento.', 'filtroBtc');
   const smart = () => UI.et('BTC IN RIBASSO', '⚡ Rapida: il ribasso finisce dopo 3 chiusure di BTC sopra la media dei 50 giorni (reagisce prima ai rialzi, ma nei mercati a scatti cambia più spesso). 🐢 Lenta: finisce solo quando BTC non è più sotto la media dei 200 giorni in discesa. Vale per la gestione smart, i profili, il Camaleonte e il Rimbalzo lungo. 🐻 = ora in ribasso, 🐂 = no.') +
     UI.seg(B('regimeBtc'), b.regimeBtc || 'rapido', [['rapido', '⚡ rapida' + rbTxt(RB.btcRibassoRapido)], ['lento', '🐢 lenta' + rbTxt(RB.btcRibassoLento)]]) +
     UI.ck('gestione smart', B('smart.attivo'), !!Sm.attivo, 'Un interruttore per più regole di protezione. Ogni valore a 0 spegne solo quella regola. Nei dettagli del bot vedi ogni giorno quanti acquisti ha fatto, ridotto o saltato: se blocca troppo, spegnila.') +
@@ -113,7 +114,7 @@ function impostazioniBot(b) {
     (st.esci ? UI.ck('uscita a regola della strategia', B('uscite.regola'), U.regola, st.id === 'trend' ? 'Esce anche quando la media 20 scende sotto la 50 (fine del trend).' : 'Esce anche quando la candela chiude sotto la media 20.') : '');
   return UI.profiloSez(b) + UI.sez('bs' + id, '🎯 Strategia e ordine', h(st.nome) + ' · ' + b.tf, strategia) +
     UI.sez('bu' + id, '🪙 Crypto', b.universo.lista.length + ' · ' + h((BS.UNIVERSI[b.universo.tipo] || {nome: ''}).nome.replace(/^\S+ /, '')), crypto) +
-    UI.sez('bg' + id, '🛡 Gestione smart', lockP ? '🔒' : Sm.attivo ? 'accesa' : 'spenta', () => UI.bloccato(b, smart())) +
+    UI.sez('bg' + id, '🛡 Gestione smart', (b.filtroBtc === false ? '₿ off · ' : '') + (lockP ? '🔒' : Sm.attivo ? 'accesa' : 'spenta'), () => filtro() + UI.bloccato(b, smart())) +
     UI.sez('bm' + id, '💰 Soldi e rischio', u.usd(S.budget) + ' · ' + (lockP || (Sm.attivo && Sm.rischioPct > 0) ? 'rischio ' + String(Sm.rischioPct).replace('.', ',') + '%' : S.importoModo === 'fisso' ? u.usd(S.importo) : S.rischioPct + '%'), soldi) +
     UI.sez('bx' + id, '🛡 Uscite e protezione', lockP ? '🔒 profilo' : [U.pareggio.attivo ? 'pareggio' : '', U.trailing.attivo ? 'trailing' : ''].filter(Boolean).join(' · ') || 'solo stop/obiettivo', () => UI.bloccato(b, uscite()));
 }
@@ -195,6 +196,8 @@ function simsDi(b) {
   return window.TKORD === 'aperte' ? L.sort((x, y) => x.i0 - y.i0) : L;
 }
 
+// ₿ spia del filtro BTC sulla card: lampeggia se acceso, spenta se tolto
+const tagBtc = b => b.filtroBtc === false ? '<span class="bs-tag bs-btc off">₿ OFF</span>' : '<span class="bs-tag bs-btc on">₿ ON</span>';
 function card(b) {
   const tot = totale(b), oggi = oggiDi(b), now = BS.app.ctx.ora(), lavora = b.posizioni.length || b.ordini.length || b.inCorso.length, err = erroriBot(b).length;
   const ls = !b.acceso && !b.posizioni.length ? 'off' : lavora ? 'work' : 'listen';
@@ -204,7 +207,7 @@ function card(b) {
   const ap = UI.aperta('det' + b.id, false);
   const pl = tot > 1e-9 ? 'g' : tot < -1e-9 ? 'p' : '', o = ap || (document.body.classList.contains('mini') && UI.V.miniAperti && UI.V.miniAperti[b.id]);
   return '<div class="bs-card' + (b.acceso ? '' : ' bs-spento') + (o ? ' o' : '') + '" data-bt="' + (b.modo === 'reale' ? 'mreal' : 'msim') + '" data-on="' + (b.acceso ? 1 : 0) + '" data-pl="' + pl + '" data-bid="' + b.id + '"><div class="bs-r"><b><i class="bs-anello" data-lv="man" data-ls="' + ls + '"></i>' + h(b.nome) + '<i class="bs-dir">▲</i>' + (UI.aniTitolo ? UI.aniTitolo(b) : '') + '</b>' +
-    '<span class="bs-tags">' + (b.modo === 'reale' ? '<span class="bs-tag bs-re">REALE</span>' : '<span class="bs-tag">SIM</span>') + '<span class="bs-tag bs-man">MAN</span></span>' +
+    '<span class="bs-tags">' + (b.modo === 'reale' ? '<span class="bs-tag bs-re">REALE</span>' : '<span class="bs-tag">SIM</span>') + '<span class="bs-tag bs-man">MAN</span>' + tagBtc(b) + '</span>' +
     '<span class="bs-stato">' + stato + '</span>' + (att ? '<span class="bs-attivo">' + att + '</span>' : '') +
     '<span class="bs-tkl">oggi <span class="' + UI.k(oggi) + '">' + UI.n(oggi) + '</span> · totale <span class="' + UI.k(tot) + '">' + UI.n(tot) + '</span> USD · Op <b>' + b.nOp + '</b>' + window.tkHtml({sims: simsDi(b)}) + '</span>' +
     '<span class="bs-s">posizioni ' + b.posizioni.length + ' · ' + (b.acceso && BS.app.S.ultimoGiro ? 'controllo ' + UI.fa(now - BS.app.S.ultimoGiro) : 'attività ' + (ultimaAttivita(b) ? UI.fa(now - ultimaAttivita(b)) : 'mai')) + '</span></div>' +
@@ -346,6 +349,11 @@ Object.assign(UI.azioni, {
     if (!b.acceso) { const e = BS.config.controllaBot(b); if (e.length) { UI.avvisa('Non posso accendere: ' + e[0]); return; } b.acceso = true; b.accesoDa = A.ctx.ora(); A.ctx.log(b, '▶️ bot acceso (' + BS.strategie.ELENCO[b.strategia].nome + ' · ' + b.tf + ')', 'info'); A.salva(); UI.render(); A.giroOra(); return; }
     b.acceso = false; b.accesoDa = 0; const n = b.ordini.length; b.ordini = [];
     A.ctx.log(b, '⏸ bot spento: niente nuovi acquisti' + (n ? ', ' + n + ' ordini limite annullati' : '') + (b.posizioni.length ? ' · le posizioni aperte restano sorvegliate' : ''), 'info'); A.salva(); UI.render();
+  },
+  filtroBtc: async el => {   // ₿ filtro BTC del bot: spegnerlo su un bot REALE chiede conferma
+    const b = trovaBot(el.dataset.bind.split(':')[1]), A = BS.app, spegni = el.classList.contains('on'); if (!b) return;
+    if (spegni && b.modo === 'reale' && !await UI.chiedi({titolo: 'Spegnere il ₿ filtro BTC?', testo: b.nome + ' è in REALE: senza filtro compra anche quando BTC crolla (niente ₿ pausa) e con BTC in ribasso non riduce l\'importo.', ok: 'SPEGNI', rosso: true})) return;
+    b.filtroBtc = !spegni; A.ctx.log(b, b.filtroBtc ? '₿ filtro BTC acceso: pausa e taglio con BTC in ribasso di nuovo attivi' : '₿ filtro BTC spento: questo bot ignora la ₿ pausa e il taglio con BTC in ribasso', 'info'); A.salva(); UI.render();
   },
   modoSim: async el => {
     const b = trovaBot(el.dataset.bot), A = BS.app; if (b.modo === 'sim') return;

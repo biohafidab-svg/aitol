@@ -122,6 +122,55 @@ function qualita(S, chiave, q) {
   if (q.buchi != null) { const c = Q.candele[chiave] = Q.candele[chiave] || {controlli: 0, conBuchi: 0, ferme: 0}; c.controlli++; if (q.buchi) c.conBuchi++; if (q.ferma) c.ferme++; c.t = now; }
 }
 
+// 🔎 OCCASIONI: per ogni crypto delle liste dei bot accesi, quanto è salita nel giorno (UTC) e perché nessun bot l'ha comprata
+const occG = t => new Date(t).toISOString().slice(0, 10);
+const OCC_SALITA = 3, OCC_MAX = 5, OCC_GIORNI = 14;
+function occOggi(S, now) {
+  const g = occG(now); if (!S.occ || S.occ.g !== g) S.occ = {g, t0: now, x: {}, bl: {}};
+  return S.occ;
+}
+function occPerche(v) {
+  if (v.c) return 'comprata ' + v.c + (v.c > 1 ? ' volte' : ' volta');
+  const m = Object.entries(v.m || {}).sort((a, b) => b[1] - a[1]);
+  if (m.length) return m.map(([k, n]) => k + ' ' + n).join(', ');
+  return v.nb ? 'nessun segnale delle strategie' : 'nessun bot acceso la guarda';
+}
+function occChiudi(S, O, fuori) {
+  const sal = Object.entries(O.x).map(([sym, v]) => ({sym, v, pct: (v.u / v.p0 - 1) * 100, maxPct: (v.max / v.p0 - 1) * 100}))
+    .filter(r => r.pct >= OCC_SALITA || r.maxPct >= OCC_MAX).sort((a, b) => b.maxPct - a.maxPct).slice(0, 25)
+    .map(r => ({crypto: BS.u.nome(r.sym), chiusuraPct: r2(r.pct), massimoPct: r2(r.maxPct), bot: r.v.nb, comprati: r.v.c || 0, perche: occPerche(r.v)}));
+  const G = S.occGiorni = S.occGiorni || [];
+  G.push({giorno: O.g, daOre: new Date(O.t0).toISOString().slice(11, 16), salite: sal, blocchi: Object.keys(O.bl).length ? O.bl : undefined, fuoriDalleListe: fuori || undefined});
+  if (G.length > OCC_GIORNI) G.splice(0, G.length - OCC_GIORNI);
+}
+// a ogni giro: prezzi delle crypto guardate dai bot accesi (nb = quanti bot accesi la guardano)
+async function occGiro(S, prezzi, now, fonte) {
+  const g = occG(now);
+  if (S.occ && S.occ.g !== g) {   // giorno finito: chiudo il riassunto (+ le crypto salite di più su Binance che nessun bot guarda)
+    const O = S.occ, liste = new Set(); (S.bots || []).forEach(b => b.universo.lista.forEach(x => { liste.add(BS.u.nome(x.sym)); }));
+    let fuori = null;
+    if (fonte && fonte.variazioni24h) { try { fuori = (await fonte.variazioni24h()).filter(x => x.volUsd >= 5e6 && x.pct >= 5 && !liste.has(x.nome)).sort((a, b) => b.pct - a.pct).slice(0, 10).map(x => x.nome + ' ' + (x.pct > 0 ? '+' : '') + r2(x.pct) + '%'); } catch (e) { fuori = null; } }
+    occChiudi(S, O, fuori);
+  }
+  const O = occOggi(S, now), nb = {};
+  (S.bots || []).forEach(b => { if (b.acceso) b.universo.lista.forEach(x => { nb[x.sym] = (nb[x.sym] || 0) + 1; }); });
+  for (const sym in nb) {
+    const p = prezzi[sym]; if (!(p > 0)) continue;
+    const v = O.x[sym] = O.x[sym] || {p0: p, max: p, min: p, u: p, c: 0, m: {}, nb: 0};
+    v.max = Math.max(v.max, p); v.min = Math.min(v.min, p); v.u = p; v.nb = nb[sym];
+  }
+}
+// un segnale per questa crypto non è diventato un acquisto (motivo per categoria) · una volta per bot e candela basta (lo decide chi chiama)
+function occasione(S, sym, cat, now) { const O = occOggi(S, now || Date.now()), v = O.x[sym]; if (!v) return; v.m[cat] = (v.m[cat] || 0) + 1; }
+function occComprata(S, sym, now) { const O = occOggi(S, now || Date.now()), v = O.x[sym]; if (v) v.c++; }
+function occBlocco(S, bot, motivo, now) { const O = occOggi(S, now || Date.now()); if (motivo && motivo !== 'bot spento') O.bl[bot.nome] = String(motivo).slice(0, 90); }
+function occRapporto(S, now) {
+  const O = S.occ, oggi = O ? Object.entries(O.x).map(([sym, v]) => ({sym, v, pct: (v.u / v.p0 - 1) * 100, maxPct: (v.max / v.p0 - 1) * 100})).filter(r => r.pct >= OCC_SALITA || r.maxPct >= OCC_MAX)
+    .sort((a, b) => b.maxPct - a.maxPct).slice(0, 25).map(r => ({crypto: BS.u.nome(r.sym), finoraPct: r2(r.pct), massimoPct: r2(r.maxPct), bot: r.v.nb, comprati: r.v.c || 0, perche: occPerche(r.v)})) : [];
+  return {leggimi: 'giorni UTC. Salite = crypto delle liste dei bot accesi con chiusura ≥ +' + OCC_SALITA + '% o massimo ≥ +' + OCC_MAX + '% dal primo prezzo visto nel giorno (daOre: da che ora l\'app guardava). perche: comprata / motivi per cui i segnali sono stati scartati (con quante volte) / nessun segnale delle strategie. blocchi: bot che quel giorno avevano gli acquisti fermi (pausa, freno). fuoriDalleListe: le più salite su Binance in 24h (volume ≥ 5 M$) che nessun bot guarda.',
+    oggi: O ? {giorno: O.g, daOre: new Date(O.t0).toISOString().slice(11, 16), salite: oggi, blocchi: Object.keys(O.bl).length ? O.bl : undefined} : null, giorni: (S.occGiorni || []).slice().reverse()};
+}
+
 function crea(S, extra) {
   extra = extra || {};
   const D = S.diario || [];
@@ -130,12 +179,13 @@ function crea(S, extra) {
     leggimi: 'pnlPct/mfe/mae in % dall\'ingresso (mfe = fin dove è salito, mae = fin dove è sceso); i = mercato all\'ingresso (rsi, vol = volume × media, distE20 = distanza dalla media 20 in ATR, atrPct, adx, regime, score, slipPct); so = slippage di uscita %; c = candele; dur = ms.',
     mercato: S.mercato || {}, rete: extra.rete || null, sottofondo: extra.sottofondo || null, motore: extra.motore || null,
     impostazioni: S.impostazioni,
-    bots: (S.bots || []).map(b => ({id: b.id, nome: b.nome, pacchetto: b.pacchetto || null, modo: b.modo, acceso: b.acceso, strategia: b.strategia, tf: b.tf, opp: b.opp, lungo: b.lungo, smart: b.smart,
+    bots: (S.bots || []).map(b => ({id: b.id, nome: b.nome, pacchetto: b.pacchetto || null, modo: b.modo, acceso: b.acceso, strategia: b.strategia, tf: b.tf, filtroBtc: b.filtroBtc !== false, opp: b.opp, lungo: b.lungo, smart: b.smart,
       profilo: b.profilo ? Object.assign({}, b.profilo, {animale: BS.profili ? BS.profili.vicino(b.profilo.m || []).id : null, personalizzato: BS.profili ? BS.profili.personalizzato(b) : null}) : null,
       ordine: b.ordine, uscite: b.uscite, soldi: b.soldi, universo: {tipo: b.universo.tipo, crypto: b.universo.lista.map(x => x.nome)},
       pnl: b.pnl, operazioni: b.nOp, vinte: b.vinte, blocco: b.blocco || '', smartOggi: b.sc || null, saltatiOggi: b.salti || null,
       posizioni: b.posizioni, ordiniLimite: b.ordini.map(x => ({nome: x.nome, tf: x.tf, livello: x.livello, t0: x.t0, scade: x.scade, toccato: x.toccato, stopP: x.stopP})), inVerifica: b.inCorso.length})),
     riepilogo: riepilogo(D),
+    occasioni: occRapporto(S, extra.ora || Date.now()),
     quasiCrolli: (S.quasiCrolli || []).slice(-40).map(q => ({quando: new Date(q.t).toISOString().slice(0, 16), crypto: BS.u.nome(q.sym), tf: q.tf, discesaAtr: q.giu, scartata: q.motivo})),
     pacchetti: BS.pacchetto ? (S.pacchetti || []).map(P => BS.pacchetto.rapporto(S, P, extra.ora)) : null,
     operazioni: D.slice(-300).map(d => Object.assign({}, d, {nome: BS.u.nome(d.sym)})),
@@ -165,5 +215,5 @@ function crea(S, extra) {
   };
   return JSON.stringify(pulito(o), (k, v) => typeof v === 'bigint' ? v.toString() : v);
 }
-BS.diagnosi = {crea, riepilogo, pulito, errore, segnaGiro, richiesta, ombra, seguiOmbre, riepilogoOmbre, limite, costo, qualita};
+BS.diagnosi = {crea, riepilogo, pulito, errore, segnaGiro, richiesta, ombra, seguiOmbre, riepilogoOmbre, limite, costo, qualita, occGiro, occasione, occComprata, occBlocco, occRapporto};
 })(globalThis.BS = globalThis.BS || {});
